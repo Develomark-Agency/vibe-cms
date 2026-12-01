@@ -406,11 +406,15 @@ function workingColumns(alias = "d"): string {
     (SELECT json_group_array(json_object('owner', owner, 'name', owner_name)) FROM (SELECT b.owner, b.owner_name ${branch} ORDER BY b.updated_at DESC)) AS pending_by`;
 }
 
-/** Matches a document whose live copy or any branch contains `pattern` (a LIKE pattern). */
-function mentions(pattern: string): SQL {
+/**
+ * Matches a document whose live copy or any branch references `id`. Uses `instr` rather than `LIKE`: D1 caps
+ * LIKE patterns at 50 bytes (so IDs of 47+ characters failed), and `instr` also keeps `%` and `_` literal.
+ */
+function mentions(id: string): SQL {
+  const needle = `"${id}"`;
   return or(
-    like(documents.published, pattern),
-    sql`EXISTS (SELECT 1 FROM vibe_branches b WHERE b.id = ${documents.id} AND b.locale = ${documents.locale} AND b.data LIKE ${pattern})`
+    sql`instr(${documents.published}, ${needle}) > 0`,
+    sql`EXISTS (SELECT 1 FROM vibe_branches b WHERE b.id = ${documents.id} AND b.locale = ${documents.locale} AND instr(b.data, ${needle}) > 0)`
   )!;
 }
 
@@ -1364,7 +1368,7 @@ export class Engine {
   /** Documents whose live copy or any branch mentions this ID. */
   async incomingReferences(id: string) {
     return this.orm.select({ id: documents.id, type: documents.type, locale: documents.locale }).from(documents)
-      .where(and(ne(documents.id, id), mentions(`%"${id}"%`)))
+      .where(and(ne(documents.id, id), mentions(id)))
       .limit(20);
   }
 
@@ -2125,7 +2129,7 @@ export class Engine {
     const row = await this.assetRow(id);
     if(!row) throw new HttpError(404, "Asset not found");
     const usage = await this.orm.select({ id: documents.id, type: documents.type, locale: documents.locale }).from(documents)
-      .where(mentions(`%"${id}"%`)).limit(50);
+      .where(mentions(id)).limit(50);
     return { ...this.toAsset(row), usage };
   }
 
@@ -2224,7 +2228,7 @@ export class Engine {
     const row = await this.assetRow(id);
     if(!row) throw new HttpError(404, "Asset not found");
     const used = (await this.orm.select({ id: documents.id }).from(documents)
-      .where(mentions(`%"${id}"%`)).limit(1))[0];
+      .where(mentions(id)).limit(1))[0];
     if(used) throw new HttpError(409, "This file is used by a document");
     if((await this.storedSite()).icon === id) throw new HttpError(409, "This file is the site's icon");
     // The R2 object stays until the trash is purged, so restoring brings back the same URL.

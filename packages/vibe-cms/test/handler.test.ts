@@ -940,6 +940,32 @@ describe("actions", () => {
     expect((await t.api("/api/documents/author?limit=abc")).status).toBe(400);
   });
 
+  test("reference checks work for long IDs and treat wildcard characters literally", async () => {
+    const { createActionClient, httpCaller } = await import("../src/actions/client.ts");
+    const { safe } = await import("@orpc/client");
+    const token = (await t.api("/api/session", { method: "POST", json: { dev: true } })).body.token as string;
+    const actions = createActionClient<import("../src/actions/core.ts").CoreActions>(httpCaller({
+      url: "https://site.test",
+      token,
+      fetch: ((input: RequestInfo | URL, init?: RequestInit) => t.vibe.handle(new Request(input, init), t.env, ctx)) as typeof fetch
+    }));
+
+    // D1 caps LIKE patterns at 50 bytes; an ID this long used to fail the check and block deleting.
+    const longId = "author-how-far-in-advance-should-i-book-my-move-with-us";
+    const long = await actions.documents.create({ type: "author", id: longId, data: { name: "Long" }, publish: true });
+    const post = await actions.documents.create({ type: "post", data: { title: "One", slug: "one", tags: [], layout: "default", author: long.id } });
+    expect(await actions.documents.references({ type: "author", id: longId })).toEqual({ references: [{ id: post.id, type: "post", locale: "en" }] });
+    const blocked = await safe(actions.documents.delete({ type: "author", id: longId }));
+    expect(blocked.definedError?.code).toBe("CONFLICT");
+
+    // `_` is a literal: a document pointing at "ab-c" doesn't reference "ab_c".
+    await actions.documents.create({ type: "author", id: "ab-c", data: { name: "Dash" }, publish: true });
+    await actions.documents.create({ type: "post", data: { title: "Two", slug: "two", tags: [], layout: "default", author: "ab-c" } });
+    await actions.documents.create({ type: "author", id: "ab_c", data: { name: "Underscore" }, publish: true });
+    expect((await actions.documents.references({ type: "author", id: "ab_c" })).references).toEqual([]);
+    await actions.documents.delete({ type: "author", id: "ab_c" });
+  });
+
   test("declared errors carry typed data", async () => {
     const { createActionClient, httpCaller } = await import("../src/actions/client.ts");
     const { safe } = await import("@orpc/client");
