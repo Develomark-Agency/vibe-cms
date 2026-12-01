@@ -47,6 +47,10 @@ const STATUS_TTL = 60_000;
 const PROBE_EVERY = 6 * 60 * 60_000;
 /** At most one probe a minute, however many transforms fail. */
 const PROBE_GAP = 60_000;
+/** A saved failure confirmed more recently than this is believed without testing again. */
+const RECHECK_AFTER = 60_000;
+/** The longest `warnings()` waits for a re-test before warning from the saved status. */
+const RECHECK_WAIT = 3_000;
 
 /** A 1×1 PNG, transformed by the probe: the same source and options each time, so it's billed once a month. */
 const PROBE_PNG = Uint8Array.from(atob(
@@ -135,6 +139,26 @@ export class ImageHealth {
     else await probe.catch(() => {});
   }
 
+  /**
+   * A saved failure may be stale: the cause could be fixed since. Tests the binding again before
+   * trusting it, unless it was confirmed a moment ago. Waits a few seconds at most; a slow probe
+   * keeps running and records its result, and the saved status stands for this call.
+   */
+  private async recheck(status: ImageStatus): Promise<ImageStatus> {
+    if(Date.now() - status.checkedAt < RECHECK_AFTER) return status;
+    const probe = this.probe();
+    if(!probe) return status;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<ImageStatus>(resolve => { timer = setTimeout(() => resolve(status), RECHECK_WAIT); });
+    try {
+      return await Promise.race([probe, timeout]);
+    } catch {
+      return status;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** What the editor and the panel warn about. Sites that set `images: false` opted out and get none. */
   async warnings(hasStorage: boolean): Promise<SiteWarning[]> {
     if(this.images === false || !hasStorage) return [];
@@ -145,8 +169,10 @@ export class ImageHealth {
         docs: "media"
       }];
     }
-    const status = await this.status();
+    let status = await this.status();
     if(status?.state !== "degraded") return [];
+    status = await this.recheck(status);
+    if(status.state !== "degraded") return [];
     const since = new Date(status.since).toISOString();
     const message = {
       "not-enabled": "Image optimization isn't enabled for this Cloudflare account or zone, so images are served at full size.",

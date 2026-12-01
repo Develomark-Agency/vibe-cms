@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { getMeta, run } from "../src/handler/db.ts";
 import { createHandler } from "../src/handler/index.ts";
 import { classifyImageError, pickFormat, snapWidth } from "../src/handler/images.ts";
 import type { ImagesBinding } from "../src/handler/platform.ts";
@@ -92,6 +93,30 @@ describe("image optimization", () => {
     expect(await fixed.text()).toBe("resized:640");
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(await t.warnings()).toEqual([]);
+  });
+
+  test("an old saved failure is re-tested before warning: a working binding clears it", async () => {
+    const images = fakeImages();
+    const t = setup(images);
+    await t.upload();
+    const stale = Date.now() - 2 * 60 * 60_000;
+    await run(t.env.DB, "INSERT OR REPLACE INTO vibe_meta (key, value) VALUES (?, ?)", [
+      "images_status", JSON.stringify({ state: "degraded", problem: "error", detail: "400: error code: 1031", since: stale, checkedAt: stale })
+    ]);
+    expect(await t.warnings()).toEqual([]);
+    expect(JSON.parse((await getMeta(t.env.DB, "images_status"))!).state).toBe("ok");
+  });
+
+  test("an old saved failure still warns when the re-test fails too", async () => {
+    const images = fakeImages({ error: "400: error code: 1031" });
+    const t = setup(images);
+    await t.upload();
+    const stale = Date.now() - 2 * 60 * 60_000;
+    await run(t.env.DB, "INSERT OR REPLACE INTO vibe_meta (key, value) VALUES (?, ?)", [
+      "images_status", JSON.stringify({ state: "degraded", problem: "error", since: stale, checkedAt: stale })
+    ]);
+    expect(await t.warnings()).toEqual(["images.error"]);
+    expect(JSON.parse((await getMeta(t.env.DB, "images_status"))!).since).toBe(stale);
   });
 
   test("no binding serves originals and warns; images: false opts out quietly", async () => {
