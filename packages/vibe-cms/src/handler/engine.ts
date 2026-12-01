@@ -1,4 +1,4 @@
-import { getSchema, HttpError, type AnyConfig } from "../config.ts";
+import { getSchema, HttpError, pagesType, type AnyConfig } from "../config.ts";
 import type { SiteOrg } from "./org.ts";
 import type { RoleStore } from "./roles.ts";
 import type { SignInConfig } from "./signin.ts";
@@ -2645,19 +2645,18 @@ export class Engine {
   /** Whether documents of a type have a page whose address the CMS can work out. */
   hasUrl(type: string): boolean {
     const settings = this.config.collections?.[type];
-    return Boolean(settings?.url || settings?.preview?.startsWith("/") || this.pathField(type));
+    return Boolean(settings?.url || settings?.preview?.startsWith("/") || this.isPages(type));
   }
 
-  /** `pageSchema()`'s convention: a text field `path` holding where the page lives. */
-  private pathField(type: string): boolean {
-    const field = getSchema(this.config, type).shape.path;
-    return Boolean(field) && unwrap(field!).type === "text" && (unwrap(field!) as TextSchema).format === "path";
+  /** Whether a type is the site's pages collection, the one using `pageSchema()`, whose `path` is where each page lives. */
+  private isPages(type: string): boolean {
+    return type === pagesType(this.config);
   }
 
   /** Where a document of this type lives on the site, or null when it has no page. */
   documentUrl(type: string, doc: DocumentData | null, id: string, locale: string): string | null {
     try {
-      return documentUrl(this.config.collections?.[type], this.pathField(type), doc, id, locale);
+      return documentUrl(this.config.collections?.[type], this.isPages(type), doc, id, locale);
     } catch (error) {
       console.error(`vibe-cms: the url of a ${type} couldn't be worked out`, error);
       return null;

@@ -1,5 +1,5 @@
 import { defineConfig, type RoleRules } from "vibe-cms";
-import v from "vibe-cms/schema";
+import { pageSchema } from "vibe-cms/blocks";
 
 // Every document can have a translation per locale. Queries in another locale fall back
 // to the default locale's version for documents that aren't translated yet.
@@ -7,13 +7,7 @@ export default defineConfig({
   locales: ["en", "fr", "de"],
   defaultLocale: "en",
   collections: {
-    page: {
-      schema: v.object({
-        title: v.text({ min: 1 }),
-        path: v.text({ format: "path", unique: true }),
-        body: v.text({ multiline: true })
-      })
-    }
+    page: { schema: pageSchema() }
   }
 });
 

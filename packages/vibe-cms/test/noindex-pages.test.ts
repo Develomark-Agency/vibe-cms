@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { defineConfig } from "../src/index.ts";
 import { createHandler } from "../src/handler/index.ts";
+import { NoindexPages } from "../src/handler/noindex.ts";
 import { pageSchema } from "../src/blocks/index.ts";
 import v from "../src/schema/index.ts";
 import { createD1, ctx } from "./helpers.ts";
@@ -69,9 +70,14 @@ describe("hidden pages", () => {
     expect((await t.visit("/draft")).headers.get("x-robots-tag")).toBeNull();
   });
 
-  test("other content types hide their pages at their own address", async () => {
+  test("only the pages collection hides pages, not other collections with a visibility field", async () => {
     await t.api("/api/documents/post", { method: "POST", json: { data: { title: "Hi", slug: "hi", visibility: "noindex" }, publish: true } });
-    expect((await t.visit("/blog/hi")).headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect((await t.visit("/blog/hi")).headers.get("x-robots-tag")).toBeNull();
+  });
+
+  test("a site without pageSchema() never looks anything up", () => {
+    const bare = defineConfig({ collections: { post: { schema: v.object({ title: v.text(), visibility: v.optional(v.enum(["public", "noindex"])) }) } } });
+    expect(new NoindexPages(createD1(), bare).enabled).toBe(false);
   });
 
   test("the CMS's own routes are left alone", async () => {

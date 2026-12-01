@@ -1,5 +1,5 @@
 import { createContext, useContext, type Context } from "react";
-import type { AnyConfig, Collection, CollectionSettings } from "../../config.ts";
+import { pagesType, type AnyConfig, type Collection, type CollectionSettings } from "../../config.ts";
 import type { ObjectSchema } from "../../schema/types.ts";
 import type { AdminClient, AdminPlugin } from "../index.ts";
 import type { DocumentData } from "../../schema/types.ts";
@@ -68,6 +68,7 @@ export function collectionSettings(config: AnyConfig, type: string): CollectionS
 export function collectionLabel(config: AnyConfig, type: string, plural = true): string {
   const settings = collectionSettings(config, type);
   if(settings.label) return settings.label;
+  if(type === pagesType(config)) return "Pages";
   const label = humanize(type);
   return plural && !settings.singleton ? pluralize(label) : label;
 }

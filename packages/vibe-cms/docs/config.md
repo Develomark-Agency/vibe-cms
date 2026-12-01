@@ -82,8 +82,10 @@ Each collection takes its `schema` (`v.object({…})`, see `vibe-cms docs schema
 | `icon` | An icon from the editor's set (`newspaper`, `user`, `home`, `layout`, `settings`, …; the type lists them all). |
 | `title` | Text field used as the document title in lists. Defaults to the first text field. |
 | `preview` | The document's URL on the site, where the editor's draft preview opens it (`vibe-cms docs preview`). `{field}` placeholders come from the document; `{id}` and `{locale}` also work. Slashes in values are kept, so `"{path}"` works for path fields. |
-| `url` | Where the document lives on the site, for redirects (`vibe-cms docs redirects`): a function of the document, or a template like `preview`. Defaults to `preview` when that is a path, and to `path` for `pageSchema()` collections. |
+| `url` | Where the document lives on the site, for redirects (`vibe-cms docs redirects`): a function of the document, or a template like `preview`. Defaults to `preview` when that is a path, and to `path` for the `pageSchema()` collection (the site's pages; a site has at most one). |
 | `singleton` | Exactly one document of this type, e.g. a homepage or footer content. Read it with `findFirst()`. |
+
+A site has at most one pages collection: the one whose schema is `pageSchema()` (`vibe-cms docs blocks`), under any name. `config.pages` is that collection, typed with the site's blocks, for `findPage(cms, config.pages, pathname)`; it's absent on a site without pages. `defineConfig` throws when two collections use `pageSchema()`, and warns once about a collection with a `path` field (`format: "path"`) that doesn't, since only `pageSchema()` makes a collection pages: such a collection needs `url` for redirects.
 
 ## Site identity: ID, name, accent and icon
 

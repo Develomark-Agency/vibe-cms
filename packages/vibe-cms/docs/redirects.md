@@ -27,7 +27,7 @@ For that, the CMS needs to know where a document lives. In order, a collection's
 
 1. its `url` setting: a function of the document, or a template like `preview`'s;
 2. its `preview` setting, when that is a path on the site (`"/posts/{slug}"`);
-3. the `path` field that `pageSchema()` gives its pages.
+3. the `path` field that `pageSchema()` gives the site's pages collection (and only that one: a collection with its own `path` field needs a `url`).
 
 ```ts
 collections: {

@@ -2,7 +2,7 @@
 
 Pages built from blocks with `vibe-cms/blocks`: defining blocks, the page schema, block lists as fields, and rendering them with your own components.
 
-Blocks are how editors build pages. A site usually has one `page` content type from `pageSchema()`, and every page editors manage is a document of it, each at its own `path`: `/` for the home page, `/about`, `/services/design`. Editors compose each page from blocks; the site renders them with its own components. A catch-all route renders them all (`vibe-cms docs astro` shows the routing).
+Blocks are how editors build pages. A site has at most one pages collection: the one whose schema is `pageSchema()`. It can have any name (`page`, `pages`, `sitePages`), and every page editors manage is a document of it, each at its own `path`: `/` for the home page, `/about`, `/services/design`. Editors compose each page from blocks; the site renders them with its own components. A catch-all route renders them all (`vibe-cms docs astro` shows the routing). A site whose routes all live in code simply doesn't use `pageSchema()` and has no Pages area in the editor.
 
 A block is a named object schema: `defineBlock` gives it a type, a label and icon for the editor's "Add block" menu, and its fields. It contains no rendering code, so it's safe in the config. Each block also gets a hidden `_key` from the CMS, which tells it apart from its neighbours across saves, so moving one shows as a move when publishing (`vibe-cms docs publishing`). A block can't have its own `type` or `_key` field.
 
@@ -38,6 +38,7 @@ Use blocks in two ways:
 
 - `blocks([...], { label, description, min, max })` is a field: an array of a union told apart by each block's `type`. The editor gives it drag-to-reorder, insertion points and a searchable add menu.
 - `pageSchema({ blocks })` is a whole content type: `title`, `path` (`format: "path"`, indexed, unique per locale), an optional search `description`, an optional `visibility` (see below), and `blocks` with the built-in blocks plus yours. Give its collection `preview: "{path}"`, so the editor's draft preview opens the page (`vibe-cms docs preview`).
+- Using `pageSchema()` is what makes a collection the site's pages, not a field called `path`. `defineConfig` allows one such collection and throws, naming them, when two use it (a type error appears on each `schema:` line too); merge them, or give the extra ones their own schema and a `url` template. The collection is `config.pages` (typed with your blocks, absent without pages), shown first in the editor as **Pages**, and the one the engine uses for automatic redirects and search-engine hiding. A collection with a hand-made `path` field (`format: "path"`) is not pages: `defineConfig` warns about it once, since it needs a `url` for redirects.
 
 Built-in blocks: Hero, Text (rich text), Image, Gallery, Call to action, Quote, Video, FAQ and Divider. They render as plain HTML in every adapter unless you pass your own component for their type; `vibe-cms/blocks/styles.css` styles them neutrally.
 
@@ -50,9 +51,10 @@ Look the page up by its URL path, then render its blocks with a map of block typ
 import { findPage } from "vibe-cms/blocks";
 import { Blocks } from "vibe-cms/blocks/astro";
 import Callout from "../blocks/Callout.astro";
-import { cms, page } from "../content.ts";
+import config from "../../vibe-cms.config.ts";
+import { cms } from "../content.ts";
 
-const entry = await findPage(cms, page, Astro.url.pathname);
+const entry = await findPage(cms, config.pages, Astro.url.pathname);
 if(!entry) return new Response(null, { status: 404 });
 ---
 <Blocks blocks={entry.blocks} components={{ callout: Callout }} />
@@ -64,7 +66,7 @@ if(!entry) return new Response(null, { status: 404 });
 | React | `vibe-cms/blocks/react` | React components; works as a Server Component |
 | HTML | `vibe-cms/blocks/html` | `renderBlocks(blocks, { components: { callout: b => html\`…\` } })`, with an escaping `html` template |
 
-Each component's props are the block's resolved fields: type them with `BlockProps<typeof Callout>`. `findPage(cms, page, pathname, { locale, drafts })` normalises the path (`/About/` → `/about`) and returns the published page or `null`.
+Each component's props are the block's resolved fields: type them with `BlockProps<typeof Callout>`. `findPage(cms, config.pages, pathname, { locale, drafts })` normalises the path (`/About/` → `/about`) and returns the published page or `null`.
 
 ### Astro
 

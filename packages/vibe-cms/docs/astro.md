@@ -114,7 +114,7 @@ Astro's file-based routing still decides which code renders a URL; the CMS decid
 
 | Route | Serves | Reads |
 |---|---|---|
-| `src/pages/[...path].astro` | Every editor-managed page, including `/` | The `page` collection, looked up by `path` with `findPage` |
+| `src/pages/[...path].astro` | Every editor-managed page, including `/` | The site's pages (`config.pages`), looked up by `path` with `findPage` |
 | `src/pages/events/[slug].astro` | One URL per record of a collection | That collection, looked up by its slug |
 | A fixed file such as `src/pages/events/index.astro` | Listings and other pages whose structure lives in code | Queries over a collection, and singletons for surrounding text |
 
@@ -126,10 +126,11 @@ Astro matches fixed and parameterised routes before a rest parameter, so the cat
 import { findPage } from "vibe-cms/blocks";
 import { Blocks } from "vibe-cms/blocks/astro";
 import Layout from "../layouts/Layout.astro";
-import { cms, page } from "../content.ts";
+import config from "../../vibe-cms.config.ts";
+import { cms } from "../content.ts";
 import Callout from "../blocks/Callout.astro";
 
-const entry = await findPage(cms, page, Astro.url.pathname);
+const entry = await findPage(cms, config.pages, Astro.url.pathname);
 if(!entry) return new Response(null, { status: 404 });
 ---
 <Layout title={entry.title} description={entry.description}>

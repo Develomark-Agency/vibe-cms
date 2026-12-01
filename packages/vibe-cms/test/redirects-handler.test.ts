@@ -3,17 +3,13 @@ import { defineConfig } from "../src/index.ts";
 import { createHandler } from "../src/handler/index.ts";
 import { can, issueSession, permissionSummary } from "../src/handler/auth.ts";
 import { beyondReach } from "../src/roles.ts";
+import { pageSchema } from "../src/blocks/index.ts";
 import v from "../src/schema/index.ts";
 import { createD1, ctx } from "./helpers.ts";
 
 const config = defineConfig({
   collections: {
-    page: {
-      schema: v.object({
-        title: v.text({ min: 1 }),
-        path: v.text({ format: "path", indexed: true, unique: true })
-      })
-    },
+    page: { schema: pageSchema() },
     post: {
       url: "/blog/{slug}",
       schema: v.object({
@@ -175,7 +171,7 @@ describe("rules", () => {
   });
 
   test("warns when it hides a live page", async () => {
-    await t.api("/api/documents/page", { method: "POST", json: { data: { title: "About", path: "/about" }, publish: true } });
+    await t.api("/api/documents/page", { method: "POST", json: { data: { title: "About", path: "/about", blocks: [] }, publish: true } });
     const made = await add("/about", "/team");
     expect(made.status).toBe(201);
     expect(made.body.warnings[0]).toMatch(/\/about is a live page/);
@@ -343,8 +339,8 @@ describe("automatic redirects", () => {
     expect((await add("/x", "/y", { deletedDocument: { id, type: "nope" } })).status).toBeGreaterThanOrEqual(400);
   });
 
-  test("pageSchema-style path fields are pages too", async () => {
-    const page = (await t.api("/api/documents/page", { method: "POST", json: { data: { title: "About", path: "/about" }, publish: true } })).body;
+  test("pageSchema() pages get redirects through their path", async () => {
+    const page = (await t.api("/api/documents/page", { method: "POST", json: { data: { title: "About", path: "/about", blocks: [] }, publish: true } })).body;
     const current = (await t.api(`/api/documents/page/${page.id}`)).body;
     await t.api(`/api/documents/page/${page.id}`, { method: "PUT", json: { data: { ...current.draft, path: "/about-us" }, baseUpdatedAt: current.updatedAt } });
     expect((await t.api(`/api/documents/page/${page.id}/redirect`)).body.suggestion).toEqual({ from: "/about", to: "/about-us", exists: false });

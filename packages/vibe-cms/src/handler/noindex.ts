@@ -1,6 +1,6 @@
-import { getSchema, type AnyConfig } from "../config.ts";
+import { getSchema, pagesType, type AnyConfig } from "../config.ts";
 import { documentUrl, normalizePath } from "../redirects.ts";
-import type { EnumSchema, OptionalSchema, TextSchema } from "../schema/types.ts";
+import type { EnumSchema, OptionalSchema } from "../schema/types.ts";
 import { all } from "./db.ts";
 import type { D1 } from "./platform.ts";
 
@@ -15,15 +15,10 @@ function unwrapField(field: unknown) {
   return schema?.type === "optional" ? schema.inner : schema;
 }
 
-/** Whether a content type can hide its pages: it has a `visibility` field that can be `noindex`. */
+/** Whether the pages collection can hide pages: its schema has a `visibility` field that can be `noindex`. */
 function hidesPages(config: AnyConfig, type: string): boolean {
   const field = unwrapField(getSchema(config, type).shape.visibility) as EnumSchema | undefined;
   return field?.type === "enum" && field.values.includes(NOINDEX_VISIBILITY);
-}
-
-function hasPathField(config: AnyConfig, type: string): boolean {
-  const field = unwrapField(getSchema(config, type).shape.path) as TextSchema | undefined;
-  return field?.type === "text" && field.format === "path";
 }
 
 /**
@@ -34,15 +29,17 @@ export class NoindexPages {
   private paths: Set<string> | null = null;
   private checkedAt = 0;
   private loading: Promise<Set<string>> | null = null;
-  private readonly types: string[];
+  /** The site's pages collection, when it can hide pages. Hiding is a pages feature: no other collection takes part. */
+  private readonly type: string | undefined;
 
   constructor(private readonly db: D1, private readonly config: AnyConfig) {
-    this.types = Object.keys(config.schemas).filter(type => hidesPages(config, type));
+    const type = pagesType(config);
+    this.type = type && hidesPages(config, type) ? type : undefined;
   }
 
-  /** Whether the site has any content type that can hide its pages. Without one, no request needs a lookup. */
+  /** Whether the site's pages can be hidden. Without that, no request needs a lookup. */
   get enabled(): boolean {
-    return this.types.length > 0;
+    return this.type !== undefined;
   }
 
   async has(pathname: string, now = Date.now()): Promise<boolean> {
@@ -59,14 +56,15 @@ export class NoindexPages {
 
   private async load(now: number): Promise<Set<string>> {
     const paths = new Set<string>();
-    for(const type of this.types) {
+    const type = this.type;
+    if(type) {
       const rows = await all<{ id: string, locale: string, published: string }>(
         this.db,
         "SELECT id, locale, published FROM vibe_documents WHERE type = ? AND published IS NOT NULL AND json_extract(published, '$.visibility') = ?",
         [type, NOINDEX_VISIBILITY]
       );
       for(const row of rows) {
-        const url = documentUrl(this.config.collections?.[type], hasPathField(this.config, type), JSON.parse(row.published), row.id, row.locale);
+        const url = documentUrl(this.config.collections?.[type], true, JSON.parse(row.published), row.id, row.locale);
         if(url) paths.add(url);
       }
     }
