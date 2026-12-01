@@ -19,6 +19,8 @@ import type {
   OptionalSchema,
   Output,
   Primitive,
+  RecordOptions,
+  RecordSchema,
   RefOptions,
   RefSchema,
   Shape,
@@ -85,6 +87,14 @@ export function array<S extends AnySchema>(item: S, options: ArrayOptions<Input<
  */
 export function object<S extends Shape>(shape: S, options: FieldOptions<Input<ObjectSchema<S>>> = {}): ObjectSchema<S> {
   return withStandard({ kind: "field", type: "object", shape, ...options });
+}
+
+/**
+ * Any number of keys, each holding a `value`: `v.record(v.union([v.text(), v.number()]))`. For data whose keys
+ * aren't known up front, like a formatter's arguments. The editor has no control of its own for it.
+ */
+export function record<S extends AnySchema>(value: S, options: RecordOptions<Input<S>> = {}): RecordSchema<S> {
+  return withStandard({ kind: "field", type: "record", value, ...options });
 }
 
 /**

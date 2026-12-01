@@ -8,6 +8,7 @@ import { schema } from "./core/schema.ts";
 import { site } from "./core/site.ts";
 import { redirects } from "./core/redirects.ts";
 import { trash } from "./core/trash.ts";
+import { variables } from "./core/variables.ts";
 
 /** Every built-in action, in groups: `documents.list` is `coreActions.documents.list`. Surfaces are generated from this tree. */
 export const coreActions = router({
@@ -17,6 +18,7 @@ export const coreActions = router({
   folders,
   trash,
   redirects,
+  variables,
   site,
   backups,
   activity

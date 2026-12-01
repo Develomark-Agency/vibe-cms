@@ -93,6 +93,7 @@ A role is an object of rules; a user may do anything any of their roles allows.
 | `publish: false` | Turns publishing (and scheduling) off for every type. Otherwise a type is published only when its rule lists `"publish"`. |
 | `write: { locales: [...] }` | Writing every type the role can read, but only in these locales: a translator. Also limits the role's other writes to these locales. |
 | `media: [...]` | The media library. Without it: read always, upload (`write`) if the role may write any type, delete never. |
+| `variables: true` | Setting and publishing site-wide variables (`vibe-cms docs variables`). Separate from `siteSettings`, and not covered by `"*"`. Anyone who can read a content type can read them. |
 | `siteSettings: true` | Changing the site's name, accent and icon (`vibe-cms docs config`). Not implied by anything but `all`. |
 | `backups: "take"` | Taking snapshots (`vibe-cms docs backups`), which reads every draft and file. Not implied by anything but `all`. |
 | `backups: true` | Taking and restoring them. A restore replaces everything. |

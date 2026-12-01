@@ -37,6 +37,9 @@ import { getReveal, subscribeReveal } from "./reveal.ts";
 import { AssetControl, RefControl } from "./pickers.tsx";
 import { Segmented } from "./segmented.tsx";
 import { changeTone, ChangedInside, FieldChangeMarker, useFieldChange } from "./field-changes.tsx";
+import { describeSchema, findVariable, fitsField, isBinding, readsVariables, VARIABLES_TYPE, type VariableInfo } from "../../variables/index.ts";
+import { VariableTextInput } from "./variable-text.tsx";
+import { popoverBounds, useCloseOffscreen, useResolvedText, useVariables, VariablePickerList } from "./variables.tsx";
 
 export interface FieldProps {
   schema: AnySchema,
@@ -74,6 +77,8 @@ export function Field(props: FieldProps) {
   const { locale, plugins, cms } = useAdmin();
   const inner = unwrap(schema);
   const change = useFieldChange(path);
+  // What the field held before it was bound, for unlinking from a variable that has no value.
+  const beforeBinding = useRef<JsonValue | undefined>(undefined);
   if(inner.type === "literal" || schema.hidden || inner.hidden) return null;
   // Derived fields (`readOnly`) are shown but never edited.
   const derived = Boolean(schema.readOnly || inner.readOnly);
@@ -94,9 +99,12 @@ export function Field(props: FieldProps) {
     document: props.doc
   };
   const widget = schema.widget ?? inner.widget;
-  let control: ReactNode = widget
-    ? <WidgetHost descriptor={widget} field={descriptor} value={props.value} onChange={props.onChange} />
-    : <BuiltinControl {...props} schema={inner} optional={schema.type === "optional"} field={descriptor} />;
+  const bindable = props.doc.type !== VARIABLES_TYPE && !(inner as { indexed?: boolean }).indexed && !(inner as { unique?: boolean }).unique;
+  let control: ReactNode = isBinding(props.value)
+    ? <BoundControl schema={schema} variable={props.value.$var} readOnly={props.readOnly} onChange={props.onChange} previous={beforeBinding.current} />
+    : widget
+      ? <WidgetHost descriptor={widget} field={descriptor} value={props.value} onChange={props.onChange} />
+      : <BuiltinControl {...props} schema={inner} optional={schema.type === "optional"} field={descriptor} />;
 
   for(const decorator of plugins.fieldDecorators) {
     if(decorator.match && !decorator.match(descriptor)) continue;
@@ -118,12 +126,89 @@ export function Field(props: FieldProps) {
           {derived ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">Set automatically</span>
             : schema.type === "optional" ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">Optional</span> : null}
         </label>
-        {grouped && !widget && Array.isArray(props.value) ? <span className="text-xs text-muted-foreground">{props.value.length} items</span> : null}
+        <span className="flex items-baseline gap-2">
+          {grouped && !widget && Array.isArray(props.value) ? <span className="text-xs text-muted-foreground">{props.value.length} items</span> : null}
+          {bindable && !props.readOnly && !isBinding(props.value) && !(readsVariables(inner) && !widget) ? <BindButton schema={schema} onBind={key => {
+            beforeBinding.current = props.value as JsonValue | undefined;
+            props.onChange({ $var: key });
+          }} /> : null}
+        </span>
       </div>
       {descriptor.description ? <p className="-mt-1 text-xs text-muted-foreground">{descriptor.description}</p> : null}
       {control}
       {!derived && <FieldChangeMarker path={path} readOnly={props.readOnly} onUse={next => props.onChange(next as JsonValue | undefined)} />}
       <Errors errors={errors} />
+    </div>
+  );
+}
+
+// --- Binding a whole field to a variable ------------------------------------------------
+
+/** The variables that can stand in for a field: same type, and for objects, the fields it needs. */
+function useFittingVariables(schema: AnySchema): VariableInfo[] {
+  const { list } = useVariables();
+  return useMemo(() => list.filter(info => fitsField(schema, info.schema)), [list, schema]);
+}
+
+/** “Use variable…”: makes the field follow a variable of a matching type. */
+function BindButton({ schema, onBind }: { schema: AnySchema, onBind(key: string): void }) {
+  const fitting = useFittingVariables(schema);
+  const [open, setOpen] = useState(false);
+  const trigger = useCloseOffscreen(open, () => setOpen(false));
+  if(!fitting.length) return null;
+  const keys = new Set(fitting.map(info => info.key));
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger ref={trigger as React.RefObject<HTMLButtonElement>} render={
+        <button type="button" className="text-xs text-muted-foreground opacity-0 transition-opacity group-hover/field:opacity-100 group-focus-within/field:opacity-100 hover:text-foreground focus-visible:opacity-100 data-popup-open:opacity-100">
+          Use variable…
+        </button>
+      } />
+      <PopoverContent className="max-h-(--available-height) min-h-0 w-80" align="end" {...popoverBounds(open)}>
+        <p className="shrink-0 text-xs text-muted-foreground">The field follows the variable: change the variable and it changes here too.</p>
+        <VariablePickerList filter={info => keys.has(info.key)} onPick={key => {
+          onBind(key);
+          setOpen(false);
+        }} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** What a bound field shows: the variable it follows and its current value, instead of an editor. */
+function BoundControl({ schema, variable, readOnly, onChange, previous }: { schema: AnySchema, variable: string, readOnly: boolean, onChange(value: JsonValue | undefined): void, previous?: JsonValue }) {
+  const { config, cms } = useAdmin();
+  const variables = useVariables();
+  const info = findVariable(config, variable);
+  const row = variables.rows.find(r => r.key === variable);
+  const fits = info ? fitsField(schema, info.schema) : false;
+  const shown = !info ? null
+    : info.kind ? variables.resolver.format({ key: variable })
+      : info.schema.type === "asset" && row?.value && typeof row.value === "object" ? null
+        : row?.value === null || row?.value === undefined ? "" : typeof row.value === "object" ? "Set" : String(row.value);
+  const asset = info?.schema.type === "asset" && row?.value && typeof row.value === "object" ? row.value as { asset: string } : null;
+  return (
+    <div className={cn("flex items-center gap-3 rounded-[10px] px-3 py-2 text-sm", info && fits ? "bg-violet-500/8 shadow-[inset_0_0_0_1px] shadow-violet-500/20" : "bg-destructive/8 shadow-[inset_0_0_0_1px] shadow-destructive/25")}>
+      {asset ? <img src={cms.mediaUrl(asset.asset)} alt="" className="size-9 rounded-[6px] object-cover" /> : null}
+      <div className="min-w-0 flex-1">
+        <p className="truncate">
+          {info ? <>Follows <span className="font-medium">{info.label}</span></> : <span className="text-destructive">Follows “{variable}”, which doesn't exist</span>}
+          {info && !fits ? <span className="text-destructive">, which is {describeSchema(info.schema)} and doesn't fit here</span> : null}
+        </p>
+        {info && shown !== null && <p className="truncate text-xs text-muted-foreground">{shown || "Empty"}</p>}
+      </div>
+      {!readOnly && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          title="Stop following the variable; keep its current value here"
+          // The variable's value, copied in; when it has none, what the field held before it was bound.
+          onClick={() => onChange(row?.value === null || row?.value === undefined || !fits ? previous : structuredClone(row.value) as JsonValue)}
+        >
+          Unlink
+        </Button>
+      )}
     </div>
   );
 }
@@ -219,7 +304,46 @@ function BuiltinControl(props: ControlProps) {
   }
 }
 
-function TextControl({ schema, value, onChange, path, readOnly, optional, field }: ControlProps) {
+function TextControl(props: ControlProps) {
+  // Variables can't go in the variables themselves.
+  if(readsVariables(props.schema) && props.doc.type !== VARIABLES_TYPE) return <VariableTextControl {...props} />;
+  return <PlainTextControl {...props} />;
+}
+
+/** A text field with variables as chips. Length counts what it reads as, values filled in. */
+function VariableTextControl({ schema, value, onChange, path, readOnly, optional, field }: ControlProps) {
+  const s = schema as TextSchema;
+  const text = typeof value === "string" ? value : "";
+  const resolved = useResolvedText(text);
+  const multiline = Boolean(s.multiline || (s.max ?? 0) > 200);
+  function change(next: string) {
+    onChange(optional && next === "" ? undefined : next);
+  }
+  const counter = s.max ? (
+    <span className={cn("pointer-events-none ml-2 self-end text-[11px] tabular-nums text-muted-foreground", resolved.length > s.max && "text-destructive")}>
+      {resolved.length}/{s.max}
+    </span>
+  ) : null;
+  return (
+    <div>
+      <VariableTextInput
+        id={fieldId(path)}
+        value={text}
+        onChange={change}
+        readOnly={readOnly}
+        multiline={multiline}
+        invalid={field.errors.length > 0}
+        label={field.label}
+        className={cn(multiline && "min-h-24")}
+        contentClassName={cn(s.format === "slug" && "font-mono text-[13px]")}
+        endAdornment={counter}
+      />
+      {s.format === "slug" && !readOnly ? <SlugHelper path={path} current={text} onChange={change} /> : null}
+    </div>
+  );
+}
+
+function PlainTextControl({ schema, value, onChange, path, readOnly, optional, field }: ControlProps) {
   const s = schema as TextSchema;
   const text = typeof value === "string" ? value : "";
   const multiline = s.multiline || (s.max ?? 0) > 200;

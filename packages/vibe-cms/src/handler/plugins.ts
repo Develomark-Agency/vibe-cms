@@ -2,7 +2,7 @@ import { coreActions } from "../actions/core.ts";
 import { listActions, resolvePermit, type ActionEntry } from "../actions/define.ts";
 import { inputJsonSchema } from "../actions/describe.ts";
 import { loadLazy, IMPL, permissionLevels, type PluginDescriptor, type PluginPermission } from "../descriptor.ts";
-import type { ServerContext, ServerHooks, ServerPlugin } from "../server/index.ts";
+import type { ServerContext, ServerHooks, ServerPlugin, VariablesPublished } from "../server/index.ts";
 
 export interface LoadedPlugin {
   name: string,
@@ -111,8 +111,19 @@ export class PluginHost {
     }));
   }
 
-  get has(): { read: boolean } {
-    return { read: this.plugins.some(p => p.hooks["content.read"]) };
+  /** `variables.afterPublish`, like `observe`. */
+  observeVariables(input: VariablesPublished): Promise<unknown> {
+    return Promise.all(this.plugins.map(async plugin => {
+      try {
+        await plugin.hooks["variables.afterPublish"]?.(input);
+      } catch (error) {
+        console.error(`vibe-cms: plugin "${plugin.name}" variables.afterPublish failed`, error);
+      }
+    }));
+  }
+
+  get has(): { read: boolean, variables: boolean } {
+    return { read: this.plugins.some(p => p.hooks["content.read"]), variables: this.plugins.some(p => p.hooks["variables.afterPublish"]) };
   }
 
   analyzers(): Array<[string, (bytes: Uint8Array, mime: string) => unknown]> {

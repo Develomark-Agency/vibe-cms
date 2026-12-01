@@ -38,7 +38,7 @@ const BACKUP_LEVELS: Array<{ value: "none" | "take" | "restore", label: string }
   { value: "restore", label: "Take and restore" }
 ];
 
-const SPECIAL = new Set(["all", "publish", "write", "media", "siteSettings", "backups", "viewActivity", "manageRedirects", "manageTrash", "manageActivity", "manageScheduledBackups", "manageRoles", "plugins", "*"]);
+const SPECIAL = new Set(["all", "publish", "write", "media", "siteSettings", "variables", "backups", "viewActivity", "manageRedirects", "manageTrash", "manageActivity", "manageScheduledBackups", "manageRoles", "plugins", "*"]);
 
 function levelOf(actions: Action[] | undefined): Level {
   if(!actions?.length) return "none";
@@ -238,6 +238,10 @@ export function RoleRulesEditor({ rules, onChange, types, locales, plugins, read
 
           <Row title="Site settings" description="Name, accent color and icon.">
             <Switch checked={rules.siteSettings === true} disabled={readOnly} aria-label="Site settings" onCheckedChange={on => set("siteSettings", on || undefined)} />
+          </Row>
+
+          <Row title="Variables" description="Set and publish site-wide values like phone numbers and prices, without other site settings.">
+            <Switch checked={rules.variables === true} disabled={readOnly} aria-label="Variables" onCheckedChange={on => set("variables", on || undefined)} />
           </Row>
 
           <Row title="Manage redirects" description="Where old paths go.">

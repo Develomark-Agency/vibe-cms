@@ -13,6 +13,7 @@ A server entry returns an object of hooks (see `vibe-cms docs plugins` for the e
 | `content.beforeValidate` | transform | on create, update and publish, before validation | change the raw `doc` |
 | `content.beforeWrite` | transform | on create, update and publish, after validation | change `doc`, or throw to refuse the write |
 | `content.afterWrite` | observe | after every write, publish, unpublish, delete and trash restore | react: webhooks, cache purges, indexing |
+| `variables.afterPublish` | observe | after the live values of variables change | react: purge or rebuild the pages that show them (`vibe-cms docs variables`) |
 | `content.beforeDelete` | transform | before a whole document is moved to the trash | set `cancel` to refuse |
 | `content.read` | transform | on each document a query returns | change what's returned |
 | `media.beforeUpload` | transform | before an upload is stored | rename, pick the folder, set `reject` to refuse |
@@ -113,6 +114,38 @@ export default defineServer<typeof WebhookPlugin>(({ bindings, options, log }) =
   }
 }));
 ```
+
+## `variables.afterPublish`
+
+Runs when the variables' live values change: they were published, unpublished or restored, and some value differs from before. Like `content.afterWrite`, inside `ctx.waitUntil`, with errors logged. Its input is `{ changed, affected }`:
+
+- `changed`: the keys (dot paths, `office.address.city`) whose live value changed in any locale. A change to the default locale's value counts in every translation that inherits it.
+- `affected`: every live document that uses a changed variable, in that locale: `{ type, id, locale, url, keys }`. `url` is the document's page (`vibe-cms docs redirects`), or null when it has none.
+
+`content.afterWrite` still runs for the variables document itself (`type: "$variables"`).
+
+```ts
+"variables.afterPublish": async ({ affected }) => {
+  await purgeCache(affected.flatMap(doc => (doc.url ? [doc.url] : [])));
+}
+```
+
+## Variables in hooks
+
+`content.beforeWrite` sees what's stored: `{{…}}` tokens in text, `var` nodes in rich text and `{ $var }` bindings. To derive a field from the text as it reads, fill the variables in with the context's `variables`:
+
+```ts
+export default defineServer(({ variables }) => ({
+  "content.beforeWrite": async (input, output) => {
+    const doc = await variables.document(input.type, output.doc, { locale: input.locale, drafts: input.action !== "publish" });
+    output.doc.summary = String(doc.title ?? "").slice(0, 80);
+  }
+}));
+```
+
+- `variables.document(type, doc, { locale, drafts })` fills in every use in a document of that type. `variables.text(text, { locale, drafts })` fills in a string.
+- Live values by default; `drafts: true` uses the unpublished ones.
+- `content.read` already sees documents with their variables filled in.
 
 ## `content.beforeDelete`
 

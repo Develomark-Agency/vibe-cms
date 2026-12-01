@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, MoreHorizontalIcon, PlusIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { RoleRules } from "../../config.ts";
+import { contentTypes, type RoleRules } from "../../config.ts";
 import { describeRules, validRoleName, withoutStale } from "../../roles.ts";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../components/ui/alert-dialog.tsx";
 import { Badge } from "../components/ui/badge.tsx";
@@ -228,7 +228,7 @@ function RoleEditor({ role, canEdit, onDeleted, onDirtyChange }: { role: RoleVie
     onError: error => toast.error((error as Error).message)
   });
 
-  const types = Object.keys(config.schemas).map(name => ({ name, label: collectionLabel(config, name, false) }));
+  const types = contentTypes(config).map(name => ({ name, label: collectionLabel(config, name, false) }));
   const plugins = (config.plugins ?? []).flatMap(plugin => (plugin.permissions && Object.keys(plugin.permissions).length ? [{ name: plugin.name, permissions: plugin.permissions }] : []));
 
   return (

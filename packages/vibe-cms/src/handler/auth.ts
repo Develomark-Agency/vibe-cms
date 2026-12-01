@@ -10,6 +10,7 @@ import { codes } from "../db/schema.ts";
 import { getMeta, getOrCreateMeta, randomToken } from "./db.ts";
 import type { D1 } from "./platform.ts";
 import type { RoleStore } from "./roles.ts";
+import { VARIABLES_TYPE } from "../variables/schema.ts";
 
 /** What permission checks read: the config's types and locales, and the site's stored roles. */
 export interface Access {
@@ -259,6 +260,12 @@ function allows(rules: RoleRules, { action, type, locale, scope }: Permit): bool
     if(rules.media) return rules.media.includes(action);
     return action === "read" || hasAnyWrite(rules);
   }
+  // Variables have their own rule, so a client can change prices without other site settings; `*` doesn't cover them.
+  if(type === VARIABLES_TYPE) {
+    if(action === "read") return rules.variables === true || hasAnyContent(rules);
+    if(rules.variables !== true || action === "delete") return false;
+    return action !== "publish" || rules.publish !== false;
+  }
   const typeRules = (type && Array.isArray(rules[type]) ? rules[type] : rules["*"]) as Action[] | undefined;
   if(!typeRules?.length) return false;
   if(action === "read") return true;
@@ -273,6 +280,10 @@ function allows(rules: RoleRules, { action, type, locale, scope }: Permit): bool
   }
   if(allowed && locale && rules.write?.locales && action !== "delete") return rules.write.locales.includes(locale);
   return allowed;
+}
+
+function hasAnyContent(rules: RoleRules): boolean {
+  return Object.entries(rules).some(([key, rule]) => key !== "media" && Array.isArray(rule) && rule.length > 0);
 }
 
 function hasAnyWrite(rules: RoleRules): boolean {
@@ -313,6 +324,7 @@ export function permissionSummary(access: Access, session: Session) {
     users: can(access, session, { action: "write", scope: "users" }),
     activity: can(access, session, { action: "read", scope: "activity" }),
     redirects: can(access, session, { action: "write", scope: "redirects" }),
+    variables: Boolean(config.schemas[VARIABLES_TYPE]) && can(access, session, { action: "write", type: VARIABLES_TYPE }),
     trash: can(access, session, { action: "write", scope: "trash" }),
     activityRetention: can(access, session, { action: "write", scope: "activityRetention" }),
     scheduledBackups: can(access, session, { action: "write", scope: "scheduledBackups" }),

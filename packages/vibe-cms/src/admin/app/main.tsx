@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { Outlet, useRouteError, type RouteObject } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import Fuse from "fuse.js";
-import type { AnyConfig } from "../../config.ts";
+import { contentTypes, type AnyConfig } from "../../config.ts";
 import { collectDescriptors, IMPL, loadLazy } from "../../descriptor.ts";
 import type { AdminPermit, AdminPlugin, AdminPluginFactory, AdminClient, NavItem as NavLink } from "../index.ts";
 import { Button } from "../components/ui/button.tsx";
@@ -147,7 +147,7 @@ function Shell({ config, info, session, prefix, onSignOut }: {
   // `cms.can` reads the live session: it's renewed (and roles can change) while the editor is open.
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const cms = useMemo(() => createAdminClient(prefix, Object.keys(config.schemas), path => navigate(path), { config, permissions: () => sessionRef.current.permissions }), [prefix]);
+  const cms = useMemo(() => createAdminClient(prefix, contentTypes(config), path => navigate(path), { config, permissions: () => sessionRef.current.permissions }), [prefix]);
   setPreviewPrefix(prefix);
   const [plugins, setPlugins] = useState<Required<AdminPlugin> | null>(null);
   const site = useQuery({ queryKey: ["site"], queryFn: () => cms.actions.site.get(), initialData: info.settings, staleTime: Infinity }).data;

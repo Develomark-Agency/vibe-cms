@@ -14,6 +14,7 @@ import type {
 } from "./schema/types.ts";
 import type { IconName } from "./icons.ts";
 import type { StandardProps } from "./schema/standard.ts";
+import { checkVariableNames, VARIABLES_TYPE, variablesSchema } from "./variables/schema.ts";
 
 /** What a role may do with a content type or the media library. Any of them also allows `read`. */
 export type Action = "read" | "write" | "publish" | "delete";
@@ -51,6 +52,11 @@ export interface RoleRules {
   viewActivity?: boolean,
   /** Managing the site's redirects (the Redirects page, `redirects.*`). */
   manageRedirects?: boolean,
+  /**
+   * Setting site-wide variables' values (the Variables page, `variables.set`), and publishing them unless
+   * `publish: false`. Without it, a role that can read any content type can still see them.
+   */
+  variables?: boolean,
   /** Changing how long deleted documents and files stay restorable (the Trash page). */
   manageTrash?: boolean,
   /** Changing how long the activity log is kept (the Activity page). */
@@ -119,6 +125,20 @@ export interface ConfigInput {
   defaultLocale?: string,
   /** URL prefix for everything the CMS serves. Defaults to `/_vibe`. */
   prefix?: string,
+  /**
+   * Site-wide variables: typed values declared once, set on the editor's Variables page, and used in any
+   * text (`{{phone}}`), rich text, or bound to a whole field of a matching type. Changing a value changes
+   * every use, with nothing to re-publish. Names are letters, digits and `_`; `global` is reserved for
+   * the built-ins. See `vibe-cms docs variables`.
+   */
+  variables?: Shape,
+  /** Defaults for variable formatters. */
+  formatting?: {
+    /** ISO currency code for `currency` when a use doesn't name one. Defaults to `USD`. */
+    currency?: string,
+    /** IANA time zone for `date` and `time` when a use doesn't name one, e.g. `Europe/Paris`. Defaults to UTC. */
+    timeZone?: string
+  },
   /** Media settings. See `vibe-cms docs media`. */
   media?: {
     /**
@@ -231,6 +251,12 @@ export function defineConfig<const C extends ConfigInput>(input: C & ConfigCheck
     schemas[name] = createCollection(name, schema);
     collections[name] = settings;
   }
+  if(input.variables && Object.keys(input.variables).length) {
+    checkVariableNames(input.variables);
+    // Stored as a singleton of a reserved type, so drafts, review, versions, schedules, locales and backups work as for any document.
+    schemas[VARIABLES_TYPE] = createCollection(VARIABLES_TYPE, variablesSchema(input.variables));
+    collections[VARIABLES_TYPE] = { label: "Variables", singleton: true, icon: "braces" };
+  }
   const locales = input.locales?.length ? input.locales : [input.defaultLocale ?? "en"];
   setBreakpoints(input.media?.breakpoints);
   return {
@@ -304,9 +330,14 @@ export function getSchema(config: AnyConfig, type: string): ObjectSchema {
   return collection["~collection"].schema;
 }
 
-/** The site's content type names. */
+/** The site's content type names, the reserved variables type included. */
 export function collectionNames(config: AnyConfig): string[] {
   return Object.keys(config.schemas);
+}
+
+/** The content types editors see as such: every one but the reserved type holding the site's variables. */
+export function contentTypes(config: Pick<AnyConfig, "schemas">): string[] {
+  return Object.keys(config.schemas).filter(type => type !== VARIABLES_TYPE);
 }
 
 /** An error with an HTTP status, thrown inside the engine and turned into a tagged action error at its boundary. */

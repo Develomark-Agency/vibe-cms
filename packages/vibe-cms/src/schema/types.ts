@@ -67,7 +67,12 @@ export interface TextOptions extends FieldOptions<string> {
   /** Adds a database index, for fields you often filter or sort on. Filtering works without it. */
   indexed?: boolean,
   /** No two documents of this type may share the value in the same locale. Top-level fields only. */
-  unique?: boolean
+  unique?: boolean,
+  /**
+   * `false`: `{{…}}` is just text here, never a site-wide variable. For code, or text in another
+   * templating language. See `vibe-cms docs variables`.
+   */
+  variables?: false
 }
 
 export interface TextSchema extends BaseSchema<string>, Omit<TextOptions, "widget" | "label" | "description"> {
@@ -148,6 +153,14 @@ export interface ArraySchema<S extends AnySchema = AnySchema> extends BaseSchema
   item: S,
   min?: number,
   max?: number
+}
+
+export interface RecordOptions<T> extends FieldOptions<Record<string, T>> {}
+
+/** Any keys, each holding `value`: `{ currency: "USD", decimals: 0 }`. No editor of its own; widgets use it. */
+export interface RecordSchema<S extends AnySchema = AnySchema> extends BaseSchema<Record<string, Input<S>>, Record<string, Output<S>>> {
+  type: "record",
+  value: S
 }
 
 /** An object schema's fields: key → schema. */

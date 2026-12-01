@@ -1,6 +1,6 @@
 import { field } from "../preview/index.ts";
 import { img, imgTag } from "../media/img.ts";
-import type { Block, InlineNode, Mark, RichTextDoc, RichTextOutput } from "./schema.ts";
+import type { Block, InlineNode, Mark, RichTextDoc, RichTextOutput, TextNode, VariableNode } from "./schema.ts";
 
 export interface RenderOptions {
   /** URL for a link to another document. Defaults to `#type-id`. */
@@ -17,6 +17,11 @@ function safeHref(href: string): string {
   return /^(https?:|mailto:|tel:|\/|#)/i.test(href.trim()) ? href : "#";
 }
 
+/** What a node reads as: queries turn `var` nodes into text, so one left here is shown by its fallback. */
+function nodeText(node: TextNode | VariableNode): string {
+  return node.kind === "var" ? node.fallback ?? "" : node.text;
+}
+
 function inline(nodes: InlineNode[], options: RenderOptions): string {
   return nodes.map(node => {
     if(node.kind === "link") {
@@ -24,7 +29,7 @@ function inline(nodes: InlineNode[], options: RenderOptions): string {
       const external = /^https?:/i.test(href) ? " rel=\"noopener\"" : "";
       return `<a href="${escape(href)}"${external}>${inline(node.children, options)}</a>`;
     }
-    let html = escape(node.text).replace(/\n/g, "<br>");
+    let html = escape(nodeText(node)).replace(/\n/g, "<br>");
     for(const mark of node.marks ?? []) html = `<${tags[mark]}>${html}</${tags[mark]}>`;
     return html;
   }).join("");
@@ -61,7 +66,7 @@ export function renderRichText(doc: RichTextDoc | RichTextOutput | null | undefi
 export function toPlainText(input: RichTextDoc | RichTextOutput | null | undefined): string {
   const doc = input as RichTextDoc | null | undefined;
   function text(nodes: InlineNode[]): string {
-    return nodes.map(n => (n.kind === "link" ? text(n.children) : n.text)).join("");
+    return nodes.map(n => (n.kind === "link" ? text(n.children) : nodeText(n))).join("");
   }
   return (doc ?? []).map(node => {
     if(node.kind === "list") return node.items.map(text).join("\n");

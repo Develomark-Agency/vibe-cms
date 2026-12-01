@@ -71,5 +71,14 @@ export const migrations: Migration[] = [
     statements: [
       "ALTER TABLE `vibe_schedules` ADD `redirect` integer DEFAULT 0 NOT NULL;"
     ]
+  },
+  {
+    tag: "0006_thick_champions",
+    statements: [
+      "CREATE TABLE IF NOT EXISTS `vibe_variable_stale` (\n\t`id` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`seq` integer NOT NULL,\n\tPRIMARY KEY(`id`, `locale`)\n);",
+      "CREATE TABLE IF NOT EXISTS `vibe_variable_uses` (\n\t`id` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`type` text NOT NULL,\n\t`title` text NOT NULL,\n\t`live` integer NOT NULL,\n\t`key` text NOT NULL,\n\t`path` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`checked` integer NOT NULL,\n\t`issue` text\n);",
+      "CREATE INDEX IF NOT EXISTS `vibe_variable_uses_doc` ON `vibe_variable_uses` (`id`,`locale`);",
+      "CREATE INDEX IF NOT EXISTS `vibe_variable_uses_key` ON `vibe_variable_uses` (`key`);"
+    ]
   }
 ];

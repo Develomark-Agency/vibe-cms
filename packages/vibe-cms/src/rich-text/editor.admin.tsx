@@ -22,7 +22,9 @@ import type { AdminClient } from "../admin/index.ts";
 import { defineReactWidget } from "../admin/react.tsx";
 import { Button, cn, Input, MediaLibraryDialog, Popover, PopoverContent, PopoverTrigger, Separator, Toggle } from "../admin/ui.ts";
 import type { RichEditorOptions } from "./index.ts";
-import type { Block, InlineNode, Mark, RichTextDoc, TextNode } from "./schema.ts";
+import { attrsUse, InsertVariableButton, attrsFor, useMentionMenu, VariableNode as VariableExtension } from "../admin/app/variables.tsx";
+import { nodeUse } from "../variables/index.ts";
+import type { Block, InlineNode, Mark, RichTextDoc, TextNode, VariableNode } from "./schema.ts";
 
 /** Internal links are stored as refs; in the editor they ride on the link mark as `vibe:<type>/<id>`. */
 const REF = /^vibe:([\w-]+)\/([\w-]+)$/;
@@ -40,8 +42,12 @@ const ImageBlock = Image.extend({
 
 function inlineToTiptap(nodes: InlineNode[]): JSONContent[] {
   const out: JSONContent[] = [];
-  function text(node: TextNode, extra: JSONContent["marks"] = []) {
+  function text(node: TextNode | VariableNode, extra: JSONContent["marks"] = []) {
     const marks = [...(node.marks ?? []).map(type => ({ type })), ...extra];
+    if(node.kind === "var") {
+      out.push({ type: "variable", attrs: attrsFor(nodeUse(node)), ...(marks.length ? { marks } : {}) });
+      return;
+    }
     node.text.split("\n").forEach((part, i) => {
       if(i > 0) out.push({ type: "hardBreak" });
       if(part) out.push({ type: "text", text: part, ...(marks.length ? { marks } : {}) });
@@ -86,10 +92,13 @@ function inlineFromTiptap(nodes: JSONContent[] = []): InlineNode[] {
     let text: string;
     if(node.type === "text") text = node.text ?? "";
     else if(node.type === "hardBreak") text = "\n";
+    else if(node.type === "variable") text = "";
     else continue;
     const marks = (node.marks ?? []).map(m => m.type as Mark).filter(m => knownMarks.has(m));
     const href = node.marks?.find(m => m.type === "link")?.attrs?.href as string | undefined;
-    const leaf: TextNode = { kind: "text", text, ...(marks.length ? { marks } : {}) };
+    const leaf: TextNode | VariableNode = node.type === "variable"
+      ? { kind: "var", ...attrsUse(node.attrs ?? {}), ...(marks.length ? { marks } : {}) }
+      : { kind: "text", text, ...(marks.length ? { marks } : {}) };
     const last = out[out.length - 1];
     if(href) {
       const ref = REF.exec(href);
@@ -97,7 +106,7 @@ function inlineFromTiptap(nodes: JSONContent[] = []): InlineNode[] {
       const sameLink = last?.kind === "link" && (ref ? last.to?.id === ref[2] : last.href === href);
       if(sameLink) last.children.push(leaf);
       else out.push({ kind: "link", ...target, children: [leaf] });
-    } else if(last?.kind === "text" && JSON.stringify(last.marks ?? []) === JSON.stringify(leaf.marks ?? [])) {
+    } else if(leaf.kind === "text" && last?.kind === "text" && JSON.stringify(last.marks ?? []) === JSON.stringify(leaf.marks ?? [])) {
       last.text += text;
     } else {
       out.push(leaf);
@@ -221,6 +230,7 @@ export default defineReactWidget<RichTextDoc, RichEditorOptions>(({ value, onCha
   const lastEmitted = useRef<string>(JSON.stringify(value ?? []));
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const keyHandler = useRef<(event: KeyboardEvent) => boolean>(() => false);
 
   const editor = useEditor({
     extensions: [
@@ -233,7 +243,8 @@ export default defineReactWidget<RichTextDoc, RichEditorOptions>(({ value, onCha
         horizontalRule: false,
         link: { openOnClick: false, autolink: true, protocols: ["vibe"], isAllowedUri: (url, ctx) => url.startsWith("vibe:") || ctx.defaultValidate(url) }
       }),
-      ImageBlock.configure({ inline: false })
+      ImageBlock.configure({ inline: false }),
+      VariableExtension
     ],
     content: toTiptap(value, cms.mediaUrl),
     editable: !field.readOnly,
@@ -243,7 +254,8 @@ export default defineReactWidget<RichTextDoc, RichEditorOptions>(({ value, onCha
         class: "prose-vibe min-h-40 px-3 py-2.5 outline-none",
         "aria-label": field.label,
         id: `field-${field.path.join("-")}`
-      }
+      },
+      handleKeyDown: (_view, event) => keyHandler.current(event)
     },
     onUpdate({ editor: e }) {
       const doc = fromTiptap(e.getJSON());
@@ -253,6 +265,12 @@ export default defineReactWidget<RichTextDoc, RichEditorOptions>(({ value, onCha
       onChangeRef.current(doc);
     }
   });
+
+  // `@` at the start of a word: a menu of variables at the caret.
+  const mention = useMentionMenu(editor, (key, range) => {
+    editor?.chain().focus().insertContentAt(range, [{ type: "variable", attrs: attrsFor({ key }) }]).run();
+  });
+  keyHandler.current = mention.onKeyDown;
 
   // Outside changes (restoring a version, discarding edits) replace the content.
   useEffect(() => {
@@ -317,6 +335,8 @@ export default defineReactWidget<RichTextDoc, RichEditorOptions>(({ value, onCha
               <Tool label="Image" onClick={() => setLibraryOpen(true)}><ImageIcon /></Tool>
             </>
           )}
+          <Separator orientation="vertical" className="mx-1 h-5" />
+          <InsertVariableButton onPick={key => chain().insertContent([{ type: "variable", attrs: attrsFor({ key }) }]).run()} />
           <div className="ml-auto flex">
             <Tool label="Undo" disabled={!state.canUndo} onClick={() => chain().undo().run()}><Undo2Icon /></Tool>
             <Tool label="Redo" disabled={!state.canRedo} onClick={() => chain().redo().run()}><Redo2Icon /></Tool>
@@ -324,6 +344,7 @@ export default defineReactWidget<RichTextDoc, RichEditorOptions>(({ value, onCha
         </div>
       )}
       <EditorContent editor={editor} />
+      {mention.menu}
       <MediaLibraryDialog
         open={libraryOpen}
         onOpenChange={setLibraryOpen}

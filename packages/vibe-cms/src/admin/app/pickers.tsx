@@ -4,6 +4,7 @@ import { CollapsedPath } from "./collapsed-path.tsx";
 import type { DroppedFile } from "./dropped-files.ts";
 import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, FileIcon, FilmIcon, FolderIcon, ImageIcon, LibraryIcon, SearchIcon, UploadIcon, XIcon } from "lucide-react";
 import { useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { contentTypes } from "../../config.ts";
 import type { AnySchema, AssetSchema, RefSchema } from "../../schema/types.ts";
 import type { Issue, Path } from "../../schema/validate.ts";
 import type { DocumentData, JsonValue } from "../../schema/types.ts";
@@ -43,7 +44,7 @@ interface PickerProps {
 export function RefControl({ schema, value, onChange, path, readOnly, field }: PickerProps) {
   const { config } = useAdmin();
   const s = schema as RefSchema;
-  const types = Object.keys(config.schemas);
+  const types = contentTypes(config);
   const current = s.to
     ? (typeof value === "string" && value ? { type: s.to, id: value } : null)
     : (value && typeof value === "object" ? value as { type: string, id: string } : null);

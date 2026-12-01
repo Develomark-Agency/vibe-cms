@@ -35,7 +35,7 @@ The `richText()` field from `vibe-cms/rich-text`: what it stores, its editor opt
 ]
 ```
 
-Blocks are `p`, `h` (levels 2-4), `quote`, `list` and `image`; inline nodes are `text` (marks: `bold`, `italic`, `underline`, `strike`, `code`) and `link` (an `href`, or `to` a document). The schema pieces (`block`, `inline`, …) and types (`RichTextDoc`, `RichTextOutput`) are exported for building your own variants.
+Blocks are `p`, `h` (levels 2-4), `quote`, `list` and `image`; inline nodes are `text` (marks: `bold`, `italic`, `underline`, `strike`, `code`), `link` (an `href`, or `to` a document) and `var`, a site-wide variable (`{ "kind": "var", "key": "phone", "format": [...], "fallback": "…", "marks": [...] }`, also allowed inside a link). Queries return each `var` node as a `text` node holding the variable's value, so rendering needs nothing (`vibe-cms docs variables`). `{{` typed in rich text is just text. The schema pieces (`block`, `inline`, …) and types (`RichTextDoc`, `RichTextOutput`) are exported for building your own variants.
 
 ## Rendering
 

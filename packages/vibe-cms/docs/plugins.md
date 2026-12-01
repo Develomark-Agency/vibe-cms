@@ -69,6 +69,7 @@ export const RulesPlugin = definePlugin()((options: RulesOptions) => ({
 - `definePlugin` is curried: the first call takes the binding contract as a type argument (below), the second takes your factory, whose parameters become the plugin's options.
 - `name` is the plugin's ID. It must be letters, digits, `_` or `-`: it appears in URLs (`/_vibe/plugins/<name>/…`, `/_vibe/admin/p/<name>/…`) and keys the bindings.
 - `options` must be plain data. They reach the server entry as `options`; the editor doesn't receive them.
+- `formatters` adds formatters for site-wide variables (`defineFormatter` from `vibe-cms/variables`), which content names `<plugin>:<name>`. They run on every read, in the Worker and the editor, so they must be synchronous, pure and cheap. See `vibe-cms docs variables`.
 
 Register plugins in the config. Transforming hooks run in this order, each seeing the previous plugin's changes:
 
@@ -109,6 +110,7 @@ The context:
 | `options` | What the site passed to the factory, typed from the descriptor |
 | `bindings` | The plugin's binding contract, as supplied in `createHandler` |
 | `cms` | An in-process query client (`vibe-cms docs queries`). Trusted, so `drafts: true` works. Read only: there is no in-process write client |
+| `variables` | `text(text, opts)` and `document(type, doc, opts)`: fill in variables as queries do, for deriving fields in `content.beforeWrite` (`vibe-cms docs server-hooks`) |
 | `env` | The Worker's whole `env`, untyped |
 | `log` | `info`, `warn`, `error` (the console) |
 | `can(session, permission, level?)` | Whether `session` has one of the plugin's own permissions (`vibe-cms docs permissions`) |

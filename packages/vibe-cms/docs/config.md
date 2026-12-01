@@ -29,6 +29,8 @@ export default defineConfig({
 | `locales` | `[defaultLocale]` | Locales documents can be translated into. See `vibe-cms docs localization`. |
 | `defaultLocale` | first of `locales`, else `"en"` | The locale reads fall back to. |
 | `prefix` | `"/_vibe"` | URL prefix for everything the CMS serves. |
+| `variables` | none | Site-wide variables: name → schema, set on the editor's Variables page and used in any text or bound to a field. See `vibe-cms docs variables`. |
+| `formatting` | `{ currency: "USD" }` | Defaults for variable formatters: `currency` (ISO code) and `timeZone` (IANA). See `vibe-cms docs variables`. |
 
 The config object is also how site code reaches content types: `config.schemas.post` is what you pass to `cms.query(…)`, and `config.schemas.post.slug` is a column for `where` and `orderBy`.
 

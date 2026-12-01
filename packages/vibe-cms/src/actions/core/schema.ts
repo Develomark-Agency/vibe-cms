@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { getSchema } from "../../config.ts";
+import { contentTypes, getSchema } from "../../config.ts";
 import { base, router } from "../define.ts";
 import { type } from "./fields.ts";
 
 const schemaList = base({
   summary: "List content types",
-  description: "The site's content types and languages. Call `schema.get` for a type's fields before writing documents.",
+  description: "The site's content types and languages. Call `schema.get` for a type's fields before writing documents. The site's variables have their own actions (`variables.*`).",
   readOnly: true
 })
   .handler(({ context: { engine } }) => {
@@ -13,7 +13,7 @@ const schemaList = base({
     return {
       locales: config.locales,
       defaultLocale: config.defaultLocale,
-      types: Object.keys(config.schemas).map(name => {
+      types: contentTypes(config).map(name => {
         const settings = config.collections?.[name];
         return { type: name, label: settings?.label ?? null, singleton: settings?.singleton ?? false };
       })

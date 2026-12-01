@@ -306,7 +306,7 @@ function HubRoles({ hub, roles, canManage, mine }: { hub: PanelHub, roles: Array
 
 // --- Templates ---------------------------------------------------------------------
 
-const SPECIAL = new Set(["all", "publish", "write", "media", "siteSettings", "backups"]);
+const SPECIAL = new Set(["all", "publish", "write", "media", "siteSettings", "variables", "backups"]);
 
 export function TemplatesPage({ hub, user }: { hub: PanelHub, user: PanelUser }) {
   const queryClient = useQueryClient();
@@ -475,6 +475,7 @@ function RuleChips({ rules }: { rules: PanelRoleRules }) {
   }
   if(Array.isArray(rules.media)) chips.push(<span key="media" className="inline-flex items-center gap-1.5 rounded-full well px-2.5 py-0.5 text-xs"><code className="font-mono text-muted-foreground">media</code>{(rules.media as string[]).join(" ") || "none"}</span>);
   if(rules.siteSettings) chips.push(<span key="settings" className="rounded-full well px-2.5 py-0.5 text-xs">Site settings</span>);
+  if(rules.variables) chips.push(<span key="variables" className="rounded-full well px-2.5 py-0.5 text-xs">Variables</span>);
   if(rules.backups) chips.push(<span key="backups" className="rounded-full well px-2.5 py-0.5 text-xs">{rules.backups === "take" ? "Takes backups" : "Takes and restores backups"}</span>);
   if(rules.publish === false) chips.push(<span key="publish" className="rounded-full well px-2.5 py-0.5 text-xs text-muted-foreground">Publishing off</span>);
   const locales = (rules.write as { locales?: string[] } | undefined)?.locales;

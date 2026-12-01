@@ -69,6 +69,7 @@ One tool per action, with dots as underscores: `documents.publish` → `document
 | Media | `assets_list`, `assets_get`, `assets_upload`, `assets_update`, `assets_replaceContent`, `assets_delete`, `folders_list`, `folders_create`, `folders_move`, `folders_delete` |
 | Trash | `trash_list`, `trash_get`, `trash_restore`, `trash_purge`, `trash_empty` |
 | Site | `site_get`, `site_update` |
+| Variables | `variables_list`, `variables_get`, `variables_set`, `variables_usage`, `variables_resolve` (`vibe-cms docs variables`) |
 
 How they behave:
 

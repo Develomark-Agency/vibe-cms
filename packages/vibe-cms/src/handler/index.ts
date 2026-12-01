@@ -200,6 +200,10 @@ export function createHandler<C extends AnyConfig, E = any>(config: C, options: 
       env,
       log: console,
       cms: createQueryClient(queries => new Engine(full, { origin: "", session: null, trusted: true }).execute(queries)),
+      variables: {
+        text: async (text, opts) => (await new Engine(full, { origin: "", session: null, trusted: true }).resolveText(text, opts)).text,
+        document: (type, doc, opts) => new Engine(full, { origin: "", session: null, trusted: true }).resolveDocument(type, doc, opts)
+      },
       can: (session, permission, level) => canPlugin(full, session ?? null, { plugin: plugin.name, permission, ...(level !== undefined ? { level } : {}) })
     }));
     const full: EngineState = { ...partial, plugins };

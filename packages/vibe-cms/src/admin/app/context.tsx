@@ -6,6 +6,7 @@ import type { DocumentData } from "../../schema/types.ts";
 import type { SiteSettings } from "../../handler/engine.ts";
 import type { SessionState, SiteInfo } from "./client.ts";
 import { titleField } from "../../title.ts";
+import { VARIABLES_TYPE } from "../../variables/schema.ts";
 
 export { titleField };
 
@@ -72,6 +73,7 @@ export function collectionLabel(config: AnyConfig, type: string, plural = true):
 }
 
 export function documentTitle(config: AnyConfig, type: string, doc: DocumentData | null | undefined): string {
+  if(type === VARIABLES_TYPE) return "Variables";
   const field = titleField(config, type);
   const value = field ? doc?.[field] : undefined;
   return typeof value === "string" && value.trim() ? value : "Untitled";

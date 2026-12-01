@@ -67,6 +67,14 @@ type AfterWriteInput<D extends ContentTypes> = {
     | { type: T, id: string, locale: string, action: WriteAction | "delete", valid: false, doc: DocumentData | null }
 }[keyof D & string];
 
+/** What `variables.afterPublish` gets. */
+export interface VariablesPublished {
+  /** Keys (dot paths) whose live value changed, in any locale. */
+  changed: string[],
+  /** Live documents using a changed variable, in the locale where it changed. */
+  affected: Array<{ type: string, id: string, locale: string, url: string | null, keys: string[] }>
+}
+
 /** The document a `content.read` hook may change. Narrow on `output.type` and `output.drafts` for a typed published document. */
 export type ReadOutput<D extends ContentTypes> = {
   [T in keyof D & string]:
@@ -93,6 +101,13 @@ export interface ServerHooks<D extends ContentTypes = ContentTypes> {
   "content.beforeWrite"?: (input: WriteInput<keyof D & string> & { valid: boolean }, output: WriteOutput<D>) => void | Promise<void>,
   /** observe: cache purges, webhooks, indexing. Runs after the response via `waitUntil`. */
   "content.afterWrite"?: (input: AfterWriteInput<D>) => void | Promise<void>,
+  /**
+   * observe: the live values of variables changed (the variables were published, unpublished or
+   * restored). `changed` is every key whose value changed in some locale; `affected` every live
+   * document that shows one, with its page's `url` when it has one. Purge or rebuild those pages, or
+   * re-derive what was computed from their text. Runs after the response via `waitUntil`.
+   */
+  "variables.afterPublish"?: (input: VariablesPublished) => void | Promise<void>,
   /** transform: set `output.cancel` to a message to block the delete (409). Not run when deleting one translation. */
   "content.beforeDelete"?: (
     input: { type: keyof D & string, id: string, session?: Session },
@@ -160,6 +175,21 @@ export interface ServerContext<B = unknown, O = unknown> {
    * ```
    */
   can(session: Session | null | undefined, permission: string, level?: string): boolean,
+  /**
+   * Fills in variables as queries do, for what queries don't return: a document a `content.beforeWrite`
+   * hook is deriving fields from, or text from elsewhere. Live values, or with `drafts` the unpublished
+   * ones. See `vibe-cms docs variables`.
+   *
+   * ```ts
+   * const resolved = await variables.document(input.type, output.doc, { locale: input.locale });
+   * ```
+   */
+  variables: {
+    /** `{{…}}` tokens in a string. */
+    text(text: string, options?: { locale?: string, drafts?: boolean }): Promise<string>,
+    /** Every use in a document of `type`: tokens in text fields, rich text nodes and bound fields. */
+    document(type: string, doc: DocumentData, options?: { locale?: string, drafts?: boolean }): Promise<DocumentData>
+  },
   /** The Worker's whole `env`. Prefer a binding contract. */
   env: unknown,
   log: Logger

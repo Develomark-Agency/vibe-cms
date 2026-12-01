@@ -1,5 +1,5 @@
 import { count, eq, like } from "drizzle-orm";
-import { HttpError, type AnyConfig, type RoleRules } from "../config.ts";
+import { contentTypes, HttpError, type AnyConfig, type RoleRules } from "../config.ts";
 import { createDb } from "../db/client.ts";
 import { roles as rolesTable, users } from "../db/schema.ts";
 import { beyondReach, fitRules, OWNER_ROLE, PRESETS, presetRules, ruleIssues, staleKeys, validRoleName, type RoleSchema, type StoredRole } from "../roles.ts";
@@ -59,7 +59,7 @@ export class RoleStore {
 export function roleSchema(config: AnyConfig): RoleSchema {
   const collections = (config.collections ?? {}) as Record<string, { label?: string } | undefined>;
   return {
-    types: Object.keys(config.schemas).map(name => ({ name, label: collections[name]?.label ?? name })),
+    types: contentTypes(config).map(name => ({ name, label: collections[name]?.label ?? name })),
     locales: [...(config.locales ?? [config.defaultLocale ?? "en"])],
     plugins: (config.plugins ?? []).flatMap(plugin => (plugin.permissions ? [{ name: plugin.name, permissions: plugin.permissions }] : []))
   };

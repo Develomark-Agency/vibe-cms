@@ -8,6 +8,7 @@ import type {
   NumberSchema,
   ObjectSchema,
   OptionalSchema,
+  RecordSchema,
   RefSchema,
   Shape,
   TextSchema,
@@ -39,26 +40,46 @@ export const formats: Record<string, [RegExp, string]> = {
   path: [/^\/(?:[a-z0-9]+(?:[-_.][a-z0-9]+)*(?:\/[a-z0-9]+(?:[-_.][a-z0-9]+)*)*)?$/, "Must be a path like /about/team: lowercase, starting with / and without a trailing /"]
 };
 
+/** A whole field bound to a site-wide variable: `{ $var: "phone" }`. Queries return the variable's value instead. */
+export interface Binding {
+  $var: string
+}
+
+/** Whether a stored value is a {@link Binding}. */
+export function isBinding(value: unknown): value is Binding {
+  return isRecord(value) && typeof value.$var === "string" && Object.keys(value).length === 1;
+}
+
+export interface ValidateOptions {
+  /**
+   * What a text value reads as once its variables are filled in. Length, `format` and `pattern` are
+   * checked on that, so `{{site}}/contact` is a URL when the variable is one.
+   */
+  text?: (value: string, schema: TextSchema) => string
+}
+
 /**
  * Validates and normalizes a value against a schema. Unknown object keys are
  * dropped, `Date` instances become ISO strings. References and assets are only
- * checked for shape here; existence is checked by the engine.
+ * checked for shape here; existence is checked by the engine. A field bound to a
+ * variable (`{ $var }`) is only checked for shape too; the engine checks the variable.
  */
-export function validate<T = unknown>(schema: AnySchema, value: unknown): ValidationResult<T> {
+export function validate<T = unknown>(schema: AnySchema, value: unknown, options: ValidateOptions = {}): ValidationResult<T> {
   const issues: Issue[] = [];
-  const result = check(schema, value, [], issues);
+  const result = check(schema, value, [], issues, options);
   return { value: result as T, issues };
 }
 
-function check(schema: AnySchema, value: unknown, path: Path, issues: Issue[]): unknown {
+function check(schema: AnySchema, value: unknown, path: Path, issues: Issue[], options: ValidateOptions = {}): unknown {
   function fail(message: string) {
     issues.push({ path, message });
     return value;
   }
+  if(isBinding(value) && schema.type !== "optional" && schema.type !== "literal") return { $var: value.$var };
 
   if(schema.type === "optional") {
     if(value === undefined || value === null) return undefined;
-    return check((schema as OptionalSchema).inner, value, path, issues);
+    return check((schema as OptionalSchema).inner, value, path, issues, options);
   }
   if(value === undefined || value === null) {
     if(schema.type === "literal" && (schema as LiteralSchema).value === null) return null;
@@ -69,15 +90,16 @@ function check(schema: AnySchema, value: unknown, path: Path, issues: Issue[]): 
     case "text": {
       const s = schema as TextSchema;
       if(typeof value !== "string") return fail("Must be text");
-      if(s.min !== undefined && value.length < s.min) {
+      const text = options.text ? options.text(value, s) : value;
+      if(s.min !== undefined && text.length < s.min) {
         return fail(s.min === 1 ? "Required" : `Must be at least ${s.min} characters`);
       }
-      if(s.max !== undefined && value.length > s.max) return fail(`Must be at most ${s.max} characters`);
-      if(s.format && value !== "") {
+      if(s.max !== undefined && text.length > s.max) return fail(`Must be at most ${s.max} characters`);
+      if(s.format && text !== "") {
         const [pattern, message] = formats[s.format]!;
-        if(!pattern.test(value)) return fail(message);
+        if(!pattern.test(text)) return fail(message);
       }
-      if(s.pattern && !new RegExp(s.pattern).test(value)) return fail("Invalid format");
+      if(s.pattern && !new RegExp(s.pattern).test(text)) return fail("Invalid format");
       return value;
     }
     case "number": {
@@ -108,12 +130,21 @@ function check(schema: AnySchema, value: unknown, path: Path, issues: Issue[]): 
       if(!Array.isArray(value)) return fail("Must be a list");
       if(s.min !== undefined && value.length < s.min) return fail(`Must have at least ${s.min} items`);
       if(s.max !== undefined && value.length > s.max) return fail(`Must have at most ${s.max} items`);
-      return value.map((item, i) => check(s.item, item, [...path, i], issues));
+      return value.map((item, i) => check(s.item, item, [...path, i], issues, options));
     }
     case "object":
-      return checkShape((schema as ObjectSchema).shape, value, path, issues);
+      return checkShape((schema as ObjectSchema).shape, value, path, issues, options);
+    case "record": {
+      if(!isRecord(value)) return fail("Must be an object");
+      const out: { [key: string]: unknown } = {};
+      for(const [key, item] of Object.entries(value)) {
+        const result = check((schema as RecordSchema).value, item, [...path, key], issues, options);
+        if(result !== undefined) out[key] = result;
+      }
+      return out;
+    }
     case "union":
-      return checkUnion(schema as UnionSchema, value, path, issues);
+      return checkUnion(schema as UnionSchema, value, path, issues, options);
     case "ref": {
       const s = schema as RefSchema;
       if(s.to !== undefined) return typeof value === "string" && value ? value : fail("Must be a document ID");
@@ -127,7 +158,7 @@ function check(schema: AnySchema, value: unknown, path: Path, issues: Issue[]): 
       const s = schema as AssetSchema;
       const asset = value as { asset?: unknown };
       if(typeof asset !== "object" || typeof asset.asset !== "string") return fail("Must be an asset");
-      const fields = checkShape(s.fields, value, path, issues);
+      const fields = checkShape(s.fields, value, path, issues, options);
       return { asset: asset.asset, ...(isRecord(fields) ? fields : {}) };
     }
     default:
@@ -140,25 +171,25 @@ export function isRecord(value: unknown): value is { readonly [key: string]: unk
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function checkShape(shape: Shape, value: unknown, path: Path, issues: Issue[]) {
+function checkShape(shape: Shape, value: unknown, path: Path, issues: Issue[], options: ValidateOptions = {}) {
   if(!isRecord(value)) {
     issues.push({ path, message: "Must be an object" });
     return value;
   }
   const out: { [key: string]: unknown } = {};
   for(const [key, field] of Object.entries(shape)) {
-    const result = check(field, value[key], [...path, key], issues);
+    const result = check(field, value[key], [...path, key], issues, options);
     if(result !== undefined) out[key] = result;
   }
   return out;
 }
 
-function checkUnion(schema: UnionSchema, value: unknown, path: Path, issues: Issue[]) {
+function checkUnion(schema: UnionSchema, value: unknown, path: Path, issues: Issue[], options: ValidateOptions = {}) {
   const candidates = schema.options.filter(option => matchesDiscriminators(option, value));
   let best: { value: unknown, issues: Issue[] } | undefined;
   for(const option of candidates.length ? candidates : schema.options) {
     const attempt: Issue[] = [];
-    const result = check(option, value, path, attempt);
+    const result = check(option, value, path, attempt, options);
     if(attempt.length === 0) return result;
     if(!best || attempt.length < best.issues.length) best = { value: result, issues: attempt };
   }
@@ -190,10 +221,13 @@ export interface FoundReference {
 export function findReferences(schema: AnySchema, value: unknown, path: Path = []): FoundReference[] {
   const found: FoundReference[] = [];
   function visit(s: AnySchema, v: unknown, p: Path) {
-    if(v === undefined || v === null) return;
+    if(v === undefined || v === null || isBinding(v)) return;
     switch(s.type) {
       case "optional":
         return visit((s as OptionalSchema).inner, v, p);
+      case "record":
+        if(isRecord(v)) for(const [key, item] of Object.entries(v)) visit((s as RecordSchema).value, item, [...p, key]);
+        return;
       // Malformed values (an invalid draft, content stored under an older schema) aren't references.
       case "ref":
         if(isRefValue(s as RefSchema, v)) found.push({ kind: "ref", schema: s as RefSchema, value: v, path: p });
@@ -246,7 +280,7 @@ export interface Mismatch {
 export function shapeMismatches(schema: AnySchema, value: unknown, path: Path = []): Mismatch[] {
   const out: Mismatch[] = [];
   function visit(s: AnySchema, v: unknown, p: Path) {
-    if(v === undefined || v === null) return;
+    if(v === undefined || v === null || isBinding(v)) return;
     function wrong(expected: string) {
       out.push({ path: p, expected, found: describeValue(v) });
     }
@@ -282,6 +316,10 @@ export function shapeMismatches(schema: AnySchema, value: unknown, path: Path = 
       case "object":
         if(!isRecord(v)) return void wrong("an object");
         for(const [key, field] of Object.entries((s as ObjectSchema).shape)) visit(field, v[key], [...p, key]);
+        return;
+      case "record":
+        if(!isRecord(v)) return void wrong("an object");
+        for(const [key, item] of Object.entries(v)) visit((s as RecordSchema).value, item, [...p, key]);
         return;
       case "union": {
         const option = pickUnionOption(s as UnionSchema, v);
@@ -320,6 +358,7 @@ export function schemaAt(schema: AnySchema, path: Path): AnySchema | undefined {
     if(current.type === "object") current = (current as ObjectSchema).shape[key];
     else if(current.type === "array") current = (current as ArraySchema).item;
     else if(current.type === "asset") current = (current as AssetSchema).fields[key];
+    else if(current.type === "record") current = (current as RecordSchema).value;
     else return undefined;
   }
   return current;
@@ -336,6 +375,7 @@ export function emptyValue(schema: AnySchema): JsonValue | undefined {
     case "literal": return (schema as LiteralSchema).value;
     case "enum": return (schema as EnumSchema).values[0];
     case "array": return [];
+    case "record": return {};
     case "object": {
       const out: JsonObject = {};
       for(const [key, field] of Object.entries((schema as ObjectSchema).shape)) {

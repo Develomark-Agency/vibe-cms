@@ -77,6 +77,9 @@ export interface PluginPermission {
   readOnly?: boolean
 }
 
+/** A formatter a plugin adds, as `defineFormatter` makes it. Content names it `<plugin>:<name>`. */
+export type PluginFormatter = import("./variables/formatters.ts").FormatterDefinition<any>;
+
 /** What a `definePlugin` factory returns. */
 export interface PluginDefinition<O> {
   /** Letters, digits, `_` and `-`: used in URLs (`/_vibe/plugins/<name>/`, `/_vibe/admin/p/<name>/`) and as the bindings key. */
@@ -93,7 +96,12 @@ export interface PluginDefinition<O> {
    * Permissions this plugin adds to the site's roles, keyed by a name the plugin checks them by
    * (`manageKeys`). Plain data: the Worker, the editor and the Roles page all read it.
    */
-  permissions?: Record<string, PluginPermission>
+  permissions?: Record<string, PluginPermission>,
+  /**
+   * Formatters for site-wide variables (`defineFormatter`), named `<plugin>:<name>` in content. They run on
+   * every read, in the Worker and the editor, so they must be synchronous, pure and cheap.
+   */
+  formatters?: readonly PluginFormatter[]
 }
 
 /** A plugin as listed in the config's `plugins`. Made by a `definePlugin` factory. */
@@ -103,6 +111,7 @@ export interface PluginDescriptor<B = {}, O = any, N extends string = string> {
   options: O,
   exports?: PluginWorkerExports,
   permissions?: Record<string, PluginPermission>,
+  formatters?: readonly PluginFormatter[],
   [IMPL]: { server?: Lazy<unknown>, admin?: Lazy<unknown> },
   /** Phantom: the binding contract supplied through `createHandler`. */
   readonly "~bindings"?: B
@@ -127,7 +136,7 @@ export function definePlugin<B = {}>() {
     define: (...args: A) => PluginDefinition<O> & { name: N }
   ): (...args: A) => PluginDescriptor<B, O, N> {
     return (...args: A) => {
-      const { name, options, server, admin, exports, permissions } = define(...args);
+      const { name, options, server, admin, exports, permissions, formatters } = define(...args);
       if(permissions) checkPermissions(name, permissions);
       return {
         kind: "plugin",
@@ -135,6 +144,7 @@ export function definePlugin<B = {}>() {
         options,
         ...(exports ? { exports } : {}),
         ...(permissions ? { permissions } : {}),
+        ...(formatters?.length ? { formatters } : {}),
         [IMPL]: { server, admin }
       };
     };

@@ -1,5 +1,6 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, FileTextIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, FileTextIcon, PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Button } from "../components/ui/button.tsx";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../components/ui/empty.tsx";
@@ -16,6 +17,8 @@ import { Page, PageHeader } from "./page.tsx";
 import { Link, navigate, useLocation } from "./router.tsx";
 import { StatusBadge, StatusDot, StatusIcon, statusLabel } from "./status.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip.tsx";
+import { contentTypes } from "../../config.ts";
+import { VARIABLES_TYPE } from "../../variables/schema.ts";
 
 const PAGE = 25;
 
@@ -226,7 +229,7 @@ function fillColumns(count: number): number {
 
 export function Dashboard() {
   const { config, session, site } = useAdmin();
-  const types = Object.keys(config.schemas).filter(t => session.permissions.types[t]?.read);
+  const types = contentTypes(config).filter(t => session.permissions.types[t]?.read);
   const stats = useTypeStats(types);
   useEffect(() => {
     document.title = site.name;
@@ -250,6 +253,8 @@ export function Dashboard() {
           </Button>
         ))}
       />
+
+      <VariableWarnings />
 
       <section className="flex flex-col gap-3">
         <h2 className="eyebrow">Content</h2>
@@ -301,6 +306,93 @@ export function Dashboard() {
         </div>
       </section>
     </Page>
+  );
+}
+
+/** Content that uses variables that don't exist (a typo, or one taken out of the config), and live fields a variable's value makes invalid. */
+function VariableWarnings() {
+  const { cms, config, session } = useAdmin();
+  const readable = session.permissions.types[VARIABLES_TYPE]?.read ?? Object.values(session.permissions.types).some(type => type.read);
+  const queryClient = useQueryClient();
+  const usage = useQuery({ queryKey: ["variables-usage"], enabled: readable, staleTime: 30_000, queryFn: () => cms.actions.variables.usage({}) });
+  const unknown = usage.data?.unknown ?? [];
+  const problems = (usage.data?.problems ?? []).filter(problem => problem.live);
+  // One fix per unknown key that has a close match: rename its uses (and stranded value) to it.
+  const canRename = session.permissions.types[VARIABLES_TYPE]?.write ?? false;
+  const renames = [...new Map(unknown.flatMap(row => (row.suggestion ? [[row.key, row.suggestion] as const] : []))).entries()];
+  const rename = useMutation({
+    mutationFn: (input: { from: string, to: string }) => cms.actions.variables.rename(input),
+    onSuccess: (result, input) => {
+      // Documents changed too, wherever they're listed.
+      void queryClient.invalidateQueries();
+      const n = result.changed.length;
+      const message = `Changed ${input.from} to ${input.to} in ${n} ${n === 1 ? "document" : "documents"}`;
+      if(result.skipped.length) toast.warning(message, { description: `${result.skipped.length} left as they were: ${result.skipped[0]!.title}: ${result.skipped[0]!.reason}${result.skipped.length > 1 ? ", …" : ""}` });
+      else toast.success(message);
+    },
+    onError: error => toast.error((error as Error).message)
+  });
+  if(!unknown.length && !problems.length) return null;
+  const documents = new Set([...unknown, ...problems].map(row => `${row.type}/${row.id}/${row.locale}`)).size;
+  const keys = new Set(unknown.map(row => row.key)).size;
+  const misfits = `${problems.length} ${problems.length === 1 ? "field doesn't" : "fields don't"} fit their variable's value`;
+  const headline = unknown.length
+    ? `${keys} unknown ${keys === 1 ? "variable" : "variables"} in ${documents} ${documents === 1 ? "document" : "documents"}${problems.length ? `, and ${misfits}` : ""}`
+    : misfits;
+  // Eight rows at most, unknown variables first.
+  const shownUnknown = unknown.slice(0, 8);
+  const shownProblems = problems.slice(0, 8 - shownUnknown.length);
+  const more = unknown.length + problems.length - shownUnknown.length - shownProblems.length;
+  function where(row: { type: string, locale: string, path: string }) {
+    return `${collectionLabel(config, row.type, false)}${config.locales!.length > 1 ? ` · ${row.locale}` : ""}${row.path ? ` · ${row.path}` : ""}`;
+  }
+  return (
+    <section className="flex flex-col gap-3 rounded-[16px] bg-amber-500/8 p-4 shadow-[inset_0_0_0_1px] shadow-amber-500/25" aria-label="Variable problems">
+      <div className="flex items-start gap-2">
+        <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-600" />
+        <div>
+          <h2 className="text-sm font-medium">{headline}</h2>
+          <p className="text-xs text-muted-foreground">They show as empty (or their fallback) on the site until they're fixed.</p>
+        </div>
+      </div>
+      {canRename && renames.length > 0 && (
+        <ul className="flex flex-col gap-1.5" aria-label="Suggested fixes">
+          {renames.map(([from, to]) => (
+            <li key={from} className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] bg-background/60 px-3 py-2 text-sm">
+              <span>
+                Change <code className="font-mono text-destructive">{from}</code> to <code className="font-mono">{to}</code> everywhere
+              </span>
+              <Button size="sm" variant="outline" disabled={rename.isPending} onClick={() => rename.mutate({ from, to })}>
+                {rename.isPending && rename.variables?.from === from ? <Spinner /> : null}
+                Change
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ul className="flex flex-col gap-0.5">
+        {shownUnknown.map(row => (
+          <li key={`${row.type}/${row.id}/${row.locale}/${row.path}/${row.key}/${row.live}`}>
+            <Link to={`/content/${row.type}/${row.id}?locale=${row.locale}`} className="flex items-baseline justify-between gap-3 rounded-[8px] px-2 py-1 text-sm hover:bg-foreground/[0.05]">
+              <span className="min-w-0 truncate">
+                <span className="font-medium">{row.title}</span>
+                <span className="text-muted-foreground"> uses <code className="font-mono text-destructive">{row.key}</code>{row.suggestion ? <>. Did you mean <code className="font-mono">{row.suggestion}</code>?</> : null}{row.live ? "" : " (unpublished)"}</span>
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">{where(row)}</span>
+            </Link>
+          </li>
+        ))}
+        {shownProblems.map(row => (
+          <li key={`${row.type}/${row.id}/${row.locale}/${row.path}/${row.message}`}>
+            <Link to={`/content/${row.type}/${row.id}?locale=${row.locale}`} className="flex items-baseline justify-between gap-3 rounded-[8px] px-2 py-1 text-sm hover:bg-foreground/[0.05]">
+              <span className="min-w-0 truncate"><span className="font-medium">{row.title}</span> <span className="text-muted-foreground">{row.message}</span></span>
+              <span className="shrink-0 text-xs text-muted-foreground">{where(row)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="text-xs text-muted-foreground">And {more} more.</p>}
+    </section>
   );
 }
 

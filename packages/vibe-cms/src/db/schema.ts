@@ -128,6 +128,40 @@ export const folders = sqliteTable("vibe_folders", {
   created_at: integer().notNull()
 });
 
+/**
+ * Where content uses variables: one row per use, in a document's live copy (`live`) or in anyone's
+ * branch. Kept current from `vibe_variable_stale`, which triggers fill on every write to a document or
+ * branch; rebuilt when the config changes. Keys are stored whether or not they exist, so a use of one
+ * taken out of the config shows up as unknown.
+ */
+export const variableUses = sqliteTable("vibe_variable_uses", {
+  id: text().notNull(),
+  locale: text().notNull(),
+  type: text().notNull(),
+  /** The document's title as the editor shows it, so listings don't load documents. */
+  title: text().notNull(),
+  live: integer({ mode: "boolean" }).notNull(),
+  key: text().notNull(),
+  /** Dot path to the field. */
+  path: text().notNull(),
+  /** `text` (a token), `node` (rich text) or `binding` (a whole field). */
+  kind: text().notNull(),
+  /** The field has checks (`min`, `format`…) that run on the resolved text, which a value can break. */
+  checked: integer({ mode: "boolean" }).notNull(),
+  /** What's wrong with the use besides its key: a formatter it can't take, a binding that doesn't fit. */
+  issue: text()
+}, t => [
+  index("vibe_variable_uses_doc").on(t.id, t.locale),
+  index("vibe_variable_uses_key").on(t.key)
+]);
+
+/** Documents whose `vibe_variable_uses` rows are out of date. `seq` grows with each write, so a write during a refresh isn't lost. */
+export const variableStale = sqliteTable("vibe_variable_stale", {
+  id: text().notNull(),
+  locale: text().notNull(),
+  seq: integer().notNull()
+}, t => [primaryKey({ columns: [t.id, t.locale] })]);
+
 /** Deleting moves rows here. Versions and R2 objects stay where they are until the item is purged. */
 export const trash = sqliteTable("vibe_trash", {
   id: text().primaryKey(),

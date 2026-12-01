@@ -14,6 +14,45 @@ const searchTable = `CREATE VIRTUAL TABLE IF NOT EXISTS vibe_search USING fts5(
   tokenize = 'unicode61 remove_diacritics 2'
 )`;
 
+/**
+ * Triggers that mark a document stale in `vibe_variable_uses` on every write to it or a branch of it,
+ * whoever makes it (saves, publishes, restores). A random `seq`, so a refresh that read the document
+ * before a later write leaves the mark for the next one. 53 bits of it, so it comes back from D1 as a
+ * JavaScript number exactly and can be matched again. Delete, then insert: a conflict clause in a
+ * trigger gives way to the writing statement's own. `migrate()` installs them only when they differ.
+ */
+const variableTriggerList = [
+  ["documents_insert", "AFTER INSERT ON vibe_documents", "NEW"],
+  ["documents_update", "AFTER UPDATE OF published, type ON vibe_documents", "NEW"],
+  ["documents_delete", "AFTER DELETE ON vibe_documents", "OLD"],
+  ["branches_insert", "AFTER INSERT ON vibe_branches", "NEW"],
+  ["branches_update", "AFTER UPDATE OF data ON vibe_branches", "NEW"],
+  ["branches_delete", "AFTER DELETE ON vibe_branches", "OLD"]
+];
+/** Each trigger's name and its `CREATE TRIGGER` statement, as `sqlite_master` keeps it. */
+export const variableTriggers: Array<{ name: string, sql: string }> = variableTriggerList.map(([name, when, row]) => ({
+  name: `vibe_variable_stale_${name}`,
+  sql: `CREATE TRIGGER vibe_variable_stale_${name} ${when} BEGIN
+  DELETE FROM vibe_variable_stale WHERE id = ${row}.id AND locale = ${row}.locale;
+  INSERT INTO vibe_variable_stale (id, locale, seq) VALUES (${row}.id, ${row}.locale, random() >> 11);
+END`
+}));
+
+/**
+ * The statements that bring the variable triggers up to date: none when every one is installed as
+ * written here, which is the usual case, so a boot only reads. Otherwise all of them again, so a
+ * change here lands and a database that lost one gets it back.
+ */
+async function variableTriggerStatements(db: D1): Promise<string[]> {
+  const installed = await all<{ name: string, sql: string }>(db, "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'vibe_variable_stale_%'");
+  const current = new Map(installed.map(row => [row.name, row.sql]));
+  if(installed.length === variableTriggers.length && variableTriggers.every(trigger => current.get(trigger.name) === trigger.sql)) return [];
+  return [
+    ...installed.map(row => `DROP TRIGGER IF EXISTS "${row.name}"`),
+    ...variableTriggers.map(trigger => trigger.sql)
+  ];
+}
+
 /** Expression indexes for every `indexed: true` field, on the published copy. */
 export function indexStatements(config: AnyConfig): string[] {
   const out: string[] = [];
@@ -119,7 +158,7 @@ export async function migrate(db: D1, config: AnyConfig): Promise<void> {
   const stale = await all<{ name: string }>(db, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'vibe_idx_%' AND sql LIKE '%json_extract(draft,%'");
   if(stale.length) await db.batch(stale.map(row => db.prepare(`DROP INDEX IF EXISTS "${row.name}"`)));
   await runMigrations(db, migrations, "vibe_migrations");
-  await db.batch([searchTable, ...indexStatements(config)].map(sql => db.prepare(sql)));
+  await db.batch([searchTable, ...await variableTriggerStatements(db), ...indexStatements(config)].map(sql => db.prepare(sql)));
   // The search triggers change when a title field does; reinstall them and reindex, once per change.
   const triggers = searchTriggers(config);
   const version = await sha256(triggers.join("\n"));

@@ -4,7 +4,7 @@
  * the editor maps each name to a component and must cover every one.
  */
 export const iconNames = [
-  "book-open", "box", "briefcase", "building", "calendar", "chart-bar", "file", "file-text", "film", "folder", "globe",
+  "book-open", "box", "braces", "briefcase", "building", "calendar", "chart-bar", "file", "file-text", "film", "folder", "globe",
   "heart", "home", "image", "inbox", "layers", "layout", "link", "mail", "map-pin", "megaphone", "menu",
   "message-square", "music", "newspaper", "package", "palette", "quote", "search", "settings", "shopping-bag",
   "sparkles", "star", "tag", "user", "user-round", "users", "wrench"

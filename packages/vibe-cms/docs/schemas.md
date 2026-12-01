@@ -57,7 +57,7 @@ export const event = v.object({
 
 | Builder | Stores | Options |
 |---|---|---|
-| `v.text()` | string | `min`, `max` (length), `format` (`"email"`, `"url"`, `"slug"`, `"path"`), `pattern` (regex source), `multiline`, `indexed`, `unique` |
+| `v.text()` | string | `min`, `max` (length), `format` (`"email"`, `"url"`, `"slug"`, `"path"`), `pattern` (regex source), `multiline`, `indexed`, `unique`, `variables: false` (`{{…}}` is just text, never a variable: for code) |
 | `v.number()` | number | `min`, `max`, `integer`, `step`, `indexed` |
 | `v.boolean()` | boolean | `indexed` |
 | `v.date()` | ISO 8601 string | `time` (date and time instead of a date), `indexed` |
@@ -66,6 +66,7 @@ export const event = v.object({
 | `v.optional(schema)` | the inner value, or nothing | |
 | `v.array(item)` | array | `min`, `max` (items) |
 | `v.object({...})` | object | |
+| `v.record(value)` | object with any keys, each a `value` | No editor of its own; for widgets and data whose keys aren't known up front |
 | `v.union([...])` | one of the options | See `vibe-cms docs references` for refs, and Unions below |
 | `v.ref("type")` / `v.ref()` | document ID / `{ type, id }` | `indexed`. See `vibe-cms docs references` |
 | `v.asset()`, `image()`, `video()`, `file()` | `{ asset, …per-usage fields }` | See `vibe-cms docs media` |
@@ -94,6 +95,7 @@ Presets from other packages are built from these: `richText()` (`vibe-cms docs r
 - **Drafts save even when invalid.** `documents.create` / `documents.update` store the draft and return its `issues` (`[{ path, message }]`), so editors can save work in progress.
 - **Publishing requires a valid document.** `documents.publish`, scheduling, and writes with `publish: true` fail with `UNPROCESSABLE_CONTENT` and the issues.
 - Keys a schema doesn't declare are dropped on write.
+- Any field can hold `{ "$var": "key" }` instead of its value, bound to a site-wide variable that fits it; text fields can hold `{{key}}` tokens. Length, `format` and `pattern` are checked on the text with variables filled in. See `vibe-cms docs variables`.
 - References must point at existing documents, and a referenced document can't be deleted while referenced (`CONFLICT`, with the references).
 
 ## Unions

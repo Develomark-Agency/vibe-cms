@@ -9,7 +9,7 @@ import { permissionLevels, type PluginPermission } from "./descriptor.ts";
 export const ACTIONS: readonly Action[] = ["read", "write", "publish", "delete"];
 
 /** Rule keys that aren't content types. */
-const SPECIAL = new Set(["all", "publish", "write", "media", "siteSettings", "backups", "manageRoles", "viewActivity", "manageRedirects", "manageTrash", "manageActivity", "manageScheduledBackups", "plugins", "*"]);
+const SPECIAL = new Set(["all", "publish", "write", "media", "siteSettings", "backups", "manageRoles", "viewActivity", "manageRedirects", "manageTrash", "manageActivity", "manageScheduledBackups", "variables", "plugins", "*"]);
 
 /** Built in, never stored: every permission, plus managing roles and who may sign in. */
 export const OWNER_ROLE = "owner";
@@ -146,13 +146,13 @@ export const PRESETS: readonly Preset[] = [
     name: "admin",
     label: "Admin",
     description: "All content, media, site settings and backups",
-    rules: { "*": ["read", "write", "publish", "delete"], media: ["read", "write", "delete"], siteSettings: true, manageRedirects: true, manageTrash: true, manageActivity: true, manageScheduledBackups: true, backups: true }
+    rules: { "*": ["read", "write", "publish", "delete"], media: ["read", "write", "delete"], siteSettings: true, variables: true, manageRedirects: true, manageTrash: true, manageActivity: true, manageScheduledBackups: true, backups: true }
   },
   {
     name: "editor",
     label: "Editor",
-    description: "Write and publish everything, upload media",
-    rules: { "*": ["read", "write", "publish"], media: ["read", "write"] }
+    description: "Write and publish everything, set variables, upload media",
+    rules: { "*": ["read", "write", "publish"], media: ["read", "write"], variables: true }
   },
   {
     name: "contributor",
@@ -199,7 +199,7 @@ export function ruleIssues(rules: unknown, schema: RoleSchema): string[] {
       if(typeof value !== "boolean" && value !== "take") issues.push("backups must be true, false or \"take\"");
     } else if(key === "publish") {
       if(value !== false) issues.push("publish can only be false");
-    } else if(["all", "siteSettings", "manageRoles", "viewActivity", "manageRedirects", "manageTrash", "manageActivity", "manageScheduledBackups"].includes(key)) {
+    } else if(["all", "siteSettings", "variables", "manageRoles", "viewActivity", "manageRedirects", "manageTrash", "manageActivity", "manageScheduledBackups"].includes(key)) {
       if(typeof value !== "boolean") issues.push(`${key} must be true or false`);
     } else if(key === "write") {
       const locales = (value as { locales?: unknown })?.locales;
@@ -273,6 +273,7 @@ export function describeRules(rules: RoleRules): string {
   if(rules.write?.locales?.length) parts.push(`writes in ${rules.write.locales.join(", ")}`);
   if(rules.media?.length) parts.push("media");
   if(rules.siteSettings) parts.push("settings");
+  if(rules.variables) parts.push("variables");
   if(rules.manageRedirects) parts.push("redirects");
   if(rules.manageTrash) parts.push("trash retention");
   if(rules.manageActivity) parts.push("activity retention");
@@ -296,6 +297,7 @@ interface Reach {
   /** null: writes in every locale. */
   locales: Set<string> | null,
   siteSettings: boolean,
+  variables: boolean,
   /** 0 none, 1 take, 2 take and restore. */
   backups: number,
   manageRoles: boolean,
@@ -323,7 +325,7 @@ function anyWrite(rules: RoleRules): boolean {
 
 function reach(roles: RoleRules[], schema: RoleSchema): Reach {
   const types = schema.types.map(type => type.name);
-  const out: Reach = { all: false, types: new Map(), media: new Set(), locales: new Set(), siteSettings: false, backups: 0, manageRoles: false, viewActivity: false, manageRedirects: false, manageTrash: false, manageActivity: false, manageScheduledBackups: false, plugins: new Map() };
+  const out: Reach = { all: false, types: new Map(), media: new Set(), locales: new Set(), siteSettings: false, variables: false, backups: 0, manageRoles: false, viewActivity: false, manageRedirects: false, manageTrash: false, manageActivity: false, manageScheduledBackups: false, plugins: new Map() };
   for(const key of [...types, "*"]) out.types.set(key, new Set());
   for(const rules of roles) {
     if(rules.all) out.all = true;
@@ -334,6 +336,7 @@ function reach(roles: RoleRules[], schema: RoleSchema): Reach {
       else if(out.locales) for(const locale of rules.write.locales) out.locales.add(locale);
     }
     if(rules.siteSettings) out.siteSettings = true;
+    if(rules.variables) out.variables = true;
     out.backups = Math.max(out.backups, rules.backups === true ? 2 : rules.backups === "take" ? 1 : 0);
     if(rules.manageRoles) out.manageRoles = true;
     if(rules.viewActivity) out.viewActivity = true;
@@ -372,6 +375,7 @@ export function beyondReach(candidate: RoleRules, holder: RoleRules[], schema: R
     if(extra.length) problems.push(`writing in ${extra.join(", ")}`);
   }
   if(theirs.siteSettings && !mine.siteSettings) problems.push("site settings");
+  if(theirs.variables && !mine.variables) problems.push("setting variables");
   if(theirs.backups > mine.backups) problems.push(theirs.backups === 2 ? "restoring backups" : "taking backups");
   if(theirs.manageRoles && !mine.manageRoles) problems.push("managing roles");
   if(theirs.viewActivity && !mine.viewActivity) problems.push("seeing activity");

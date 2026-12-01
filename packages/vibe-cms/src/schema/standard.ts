@@ -8,6 +8,7 @@ import type {
   NumberSchema,
   ObjectSchema,
   OptionalSchema,
+  RecordSchema,
   RefSchema,
   Shape,
   TextSchema,
@@ -119,6 +120,8 @@ function convert(schema: AnySchema): Record<string, unknown> {
       return annotate(schema, shapeSchema((schema as ObjectSchema).shape));
     case "union":
       return annotate(schema, { anyOf: (schema as UnionSchema).options.map(convert) });
+    case "record":
+      return annotate(schema, { type: "object", additionalProperties: convert((schema as RecordSchema).value) });
     case "ref": {
       const s = schema as RefSchema;
       if(s.to) return annotate(s, { type: "string", description: s.description ?? `ID of a document of type "${s.to}"` });
