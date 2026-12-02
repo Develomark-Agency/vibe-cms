@@ -45,7 +45,9 @@ interface WriteInput<T extends string> {
   id: string,
   locale: string,
   action: WriteAction,
-  session?: Session
+  session?: Session,
+  /** `true` when publishing is only being checked (`documents.publish` with `dryRun`): nothing will be stored, so skip side effects. */
+  dryRun?: boolean
 }
 
 /**

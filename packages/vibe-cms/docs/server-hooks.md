@@ -36,7 +36,9 @@ Creating or updating a document (in the editor, over the API, MCP or CLI, or res
 
 Publishing runs steps 1–4 again on the saved draft with `action: "publish"`, refuses with 422 if there are issues, and stores the result as both the draft and the published copy. Scheduled publishing runs the same steps when the schedule fires. Unpublishing runs no transform hooks.
 
-`input` is `{ type, id, locale, action, session }`. `action` is `"create"`, `"update"` or `"publish"`. `session` is the editor or agent making the change (`{ sub, email, name, roles }`), and is `undefined` for writes from trusted code such as cron.
+A dry run (`documents.publish` with `dryRun: true`) runs steps 1–4 with `action: "publish"` and `dryRun: true`, then stops: nothing is stored and `content.afterWrite` doesn't run. It answers `{ ok: true }` or the error the publish would give.
+
+`input` is `{ type, id, locale, action, session, dryRun? }`. `action` is `"create"`, `"update"` or `"publish"`. `session` is the editor or agent making the change (`{ sub, email, name, roles }`), and is `undefined` for writes from trusted code such as cron. `dryRun` is `true` when publishing is only being checked; a hook with side effects of its own (calling another service, writing elsewhere) should skip them then.
 
 ### Fill fields before validation
 
@@ -85,6 +87,19 @@ Throw from `content.beforeWrite`. The API answers 422 with your message (action 
 ```
 
 Refusing a publish leaves the saved draft as it is. That includes `documents.create` with `publish: true`: the draft is created, then the publish is refused.
+
+### Test a refusal without publishing
+
+A dry run runs your check exactly as publishing would, and stores nothing, so there's nothing to clean up but the draft:
+
+```bash
+bunx vibe-cms documents create --type post --data '{"title":"Hello forbidden world","slug":"check"}' --site http://localhost:1337
+bunx vibe-cms documents publish --type post --id doc_… --dry-run --site http://localhost:1337
+# ✗ UNPROCESSABLE_CONTENT Remove "forbidden" from the title before publishing
+bunx vibe-cms documents delete --type post --id doc_… --site http://localhost:1337
+```
+
+Try valid content the same way: `{ "ok": true }` means it would publish. Agents pass `dryRun: true` to `documents_publish`; REST takes it in the body of `POST /_vibe/api/documents/<type>/<id>/publish`.
 
 ## `content.afterWrite`
 

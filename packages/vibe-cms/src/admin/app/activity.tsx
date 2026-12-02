@@ -52,6 +52,8 @@ function userText(entry: ActivityEntry, session: SessionState): string {
 
 function actionWord(entry: ActivityEntry): string {
   const name = entry.action.replace(/^plugin:/, "");
+  // A dry run only checked that it would publish.
+  if(entry.action === "documents.publish" && entry.summary?.dryRun === true) return entry.ok ? "Checked publishing of" : "Check publishing of";
   return (entry.ok ? LABELS[entry.action] : ATTEMPTS[entry.action] ?? LABELS[entry.action]) ?? name;
 }
 

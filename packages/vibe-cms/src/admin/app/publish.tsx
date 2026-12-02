@@ -214,6 +214,8 @@ export function ReviewPage({ type, id }: { type: string, id: string }) {
       const result = runAt
         ? await cms.actions.documents.schedule({ type, id, locale, action: "publish", runAt, ...withRedirect, ...selection() })
         : await cms.actions.documents.publish({ type, id, locale, ...withRedirect, ...selection() });
+      // Only a dry run answers `{ ok: true }`; this publishes.
+      if("ok" in result) return;
       onDone(result);
       void queryClient.invalidateQueries({ queryKey: ["changes", type, id, locale] });
       void queryClient.invalidateQueries({ queryKey: ["redirects"] });
