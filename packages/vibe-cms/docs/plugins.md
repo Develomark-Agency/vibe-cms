@@ -77,6 +77,7 @@ Register plugins in the config. Transforming hooks run in this order, each seein
 // examples/plugins/vibe-cms.config.ts
   plugins: [
     SlugsPlugin(),
+    CatalogPlugin(),
     RulesPlugin({ blockedWords: ["TODO"] }),
     WebhookPlugin({ types: ["post"] }),
     StatsPlugin(),
