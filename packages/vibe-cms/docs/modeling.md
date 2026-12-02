@@ -10,7 +10,8 @@ A good model has one place for each fact. Editors change a fact in that place, a
 
 | Data | Use |
 |---|---|
-| A link to another document (a page, a post, a service) | `v.ref()`, or a rich text link with `to`. Never a path string. |
+| A link the page renders (a button, a menu item, "read more") | `v.link()`, with `external: true` where it may go to another site, or a rich text link. Never a path string, and never a union of a reference and a URL. |
+| A relationship the page renders as data (a post's author, a service's category) | `v.ref()`. |
 | A fixed set of choices the code relies on (a state, a status, a day of the week) | `v.enum` with `labels`, defined once and shared. |
 | A set of choices editors manage (categories, tags, locations) | A collection, referenced with `v.ref()`. |
 | Editor-controlled order | A `v.array(v.ref(...))` list on the owner: a singleton, or the parent document. Never a number field. |
@@ -28,7 +29,11 @@ Each of these has been built, shipped and migrated away from. What goes wrong co
 
 ### An internal link stored as a path string
 
-`href: v.text()` holding `"/services/cleaning"`. When the page moves or is renamed, every link to it breaks, and nothing says which ones. Store a reference (`v.ref("page")`, or a union of a page reference and an external URL) and look the path up when rendering. In rich text, links to documents already work this way (`vibe-cms docs rich-text`). The reference check also refuses to delete a page something still links to.
+`href: v.text()` holding `"/services/cleaning"`. When the page moves or is renamed, every link to it breaks, and nothing says which ones. Use a link field: `v.link()`, or `v.link({ external: true })` where it may also go to another site. It stores the document, queries return its current address as `href`, and a page something still links to can't be deleted. Rich text links to documents work the same way (`vibe-cms docs links`).
+
+### A link built from a union of a reference and a URL
+
+`v.union([v.object({ kind: v.literal("page"), page: v.ref("page") }), v.object({ kind: v.literal("external"), url: v.text() })])`, plus a loader that queries every page, service and post to map IDs to paths. It can't be limited to some collections without one variant each, the editor shows it as a form (a kind dropdown, then a picker or a text box), and every site rewrites the loader. `v.link({ to: ["page", "service"], external: true })` is one field with one picker, and comes back with its address. Seed scripts turn paths into links with `cms.linkFor("/services/cleaning")`.
 
 ### Hand-typed order numbers
 
@@ -56,7 +61,7 @@ A list of options (`["Weekly", "Monthly"]`) in the schema, and the same strings 
 
 ### Copy, the brand name and links hardcoded in components
 
-`<h1>Welcome to Acme Plumbing</h1>` in a template. The next rebrand is a code change and a deploy. Put what the site says in content or settings. The brand name is `{{global.site.name}}` or a field on the business profile, and links are references.
+`<h1>Welcome to Acme Plumbing</h1>` in a template. The next rebrand is a code change and a deploy. Put what the site says in content or settings. The brand name is `{{global.site.name}}` or a field on the business profile, and links are link fields.
 
 ## Worked examples
 
@@ -282,20 +287,17 @@ Avoids: tags as `v.array(v.text())`, which can't be renamed in one place or list
 
 ### Navigation and footer
 
-Singletons whose links are references.
+Singletons whose links are link fields.
 
 ```ts
 // examples/schemas/src/modeling.ts
-// A link is a reference, never a path string. `v.ref("page")` follows the page when it moves.
-const link = v.union([
-  v.object({ kind: v.literal("page"), page: v.ref("page") }, { label: "Page on this site" }),
-  v.object({ kind: v.literal("external"), url: v.text({ format: "url" }) }, { label: "Web address" })
-]);
+// A link is a link field, never a path string: it follows the page when it moves, and queries return its address.
+const link = v.link({ external: true });
 ```
 
 ```ts
 // examples/schemas/src/modeling.ts
-    // Navigation and footer: singletons whose links are references.
+    // Navigation and footer: singletons whose links are link fields.
     navigation: {
       singleton: true,
       schema: v.object({ items: v.array(v.object({ label: v.text(), link })) })
@@ -309,32 +311,25 @@ const link = v.union([
     }
 ```
 
-References nested inside objects and unions are stored as IDs and `with` doesn't expand them, so resolve them in one query for all the links:
+Queries return each link with its address, wherever it's nested, so the layout needs no lookups:
 
 ```ts
 // examples/schemas/src/modeling-queries.ts
-}
-
-/** Navigation links are references nested in objects, which `with` doesn't expand: resolve them in one query. */
+/** Navigation links come back with their address: `href` is the linked page's, or the URL. */
 export async function navigationLinks(cms: Cms) {
   const nav = await cms.query(navigation).findFirst();
-  const items = nav?.items ?? [];
-  const ids = items.flatMap(item => (item.link.kind === "page" ? [item.link.page] : []));
-  const pages = await cms.query(page).findMany({ where: inArray(page.id, ids) });
-  const paths = new Map(pages.map(p => [p.id, p.path]));
-  return items.flatMap(item => {
-    const href = item.link.kind === "page" ? paths.get(item.link.page) : item.link.url;
-    // A page that is unpublished or deleted has no path: leave the item out rather than link to `#`.
-    return href ? [{ label: item.label, href }] : [];
+  // A page that is unpublished or deleted has no address: leave the item out rather than link to `#`.
+  return (nav?.items ?? []).flatMap(item => (item.link.href ? [{ label: item.label, href: item.link.href }] : []));
+}
 ```
 
-Avoids: links as path strings that break when a page moves; a link to a page nobody can reach (an unpublished page drops out instead of rendering `#`); labels and link lists hardcoded in the layout.
+Avoids: links as path strings that break when a page moves; a union of a page reference and a URL with a loader to look paths up; a link to a page nobody can reach (an unpublished page drops out instead of rendering `#`); labels and link lists hardcoded in the layout.
 
 ## Review before seeding
 
 Before you import or seed content, check the model against this guide:
 
-- Every link between documents is a reference, not a path or a title.
+- Every link the site renders is a link field (or a rich text link), and every relationship between documents a reference: never a path or a title.
 - Every choice the code relies on is an enum, and every choice editors manage is a collection.
 - Nothing is stored twice, and nothing is stored that can be worked out.
 - No two fields can contradict each other.

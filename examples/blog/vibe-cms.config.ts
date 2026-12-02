@@ -50,7 +50,10 @@ export default defineConfig({
       singleton: true,
       icon: "home",
       schema: v.object({
-        tagline: v.optional(v.text())
+        tagline: v.optional(v.text()),
+        // A button under the tagline: a post or page on the site (its address comes from the collection's
+        // `preview`/`url`), or another website.
+        cta: v.optional(v.object({ label: v.text({ min: 1, max: 40 }), link: v.link({ external: true }) }, { label: "Call to action" }))
       })
     },
     // The built-in blocks plus the site's own; see src/pages/[...path].astro for rendering.

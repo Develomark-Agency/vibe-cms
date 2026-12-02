@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { asLinkPick, LinkSummary } from "./link-picker.tsx";
 import {
   ArrowRightIcon,
   CalendarClockIcon,
@@ -867,6 +868,10 @@ export function Value({ change, value, single }: { change: Pick<CheckedChange, "
   const field = single && change.field === "array" ? (change.ref ? "ref" : "text") : change.field;
   if(field === "ref") return <RefTitle to={change.ref} value={value} />;
   if(field === "asset") return <AssetMini value={value} />;
+  if(field === "link") {
+    const link = asLinkPick(value);
+    return link ? <LinkSummary link={link} className="inline-flex max-w-full align-middle" /> : <>changed</>;
+  }
   if(field === "boolean") return <>{value ? "Yes" : "No"}</>;
   if(field === "date" && typeof value === "string") return <>{formatDate(value)}</>;
   if(Array.isArray(value)) return <>{value.map(v => (typeof v === "string" ? v : JSON.stringify(v))).join(", ")}</>;

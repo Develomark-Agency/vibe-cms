@@ -17,7 +17,7 @@ A content type describes one kind of thing, and each document is one of them. Th
 - **Pages** are one content type: the collection whose schema is `pageSchema()` (`vibe-cms docs blocks`), under any name. A site has at most one, available as `config.pages`; without it the site has no Pages area. Each page document is a URL on the site, the home page among them.
 - **Collections of records** get a content type each: `teamMember`, `event`, `product`, `testimonial`, `location`. Give them the fields the site displays (a name, a role, a photo, a date, a price) rather than one block of text, and they can be listed, filtered, linked to and reused.
 - **Site-wide content** that exists once (navigation, footer, contact details, social links) is a content type with `singleton: true` in its collection settings (`vibe-cms docs config`).
-- **Links between them** are references: a page block that shows chosen testimonials holds `v.ref("testimonial")` values, an event references its venue, a post its author (`vibe-cms docs references`).
+- **Links between them** are references: a page block that shows chosen testimonials holds `v.ref("testimonial")` values, an event references its venue, a post its author (`vibe-cms docs references`). Links a page renders as `<a href>` (buttons, menus) are `v.link()` fields, which come back with the target's address (`vibe-cms docs links`).
 
 For example, a team section on the About page is a `teamMember` content type (name, role, `image()` photo, bio, sort order) plus a block that either lists every member or references a chosen few. Editors add a new hire once, and every page showing the team picks them up.
 
@@ -71,6 +71,7 @@ export const event = v.object({
 | `v.record(value)` | object with any keys, each a `value` | No editor of its own; for widgets and data whose keys aren't known up front |
 | `v.union([...])` | one of the options | See `vibe-cms docs references` for refs, and Unions below |
 | `v.ref("type")` / `v.ref()` | document ID / `{ type, id }` | `indexed`. See `vibe-cms docs references` |
+| `v.link()` | `{ to: { type, id }, anchor? }` or `{ href }` | `to` (collections), `external` (allow URLs). Queries add `href`. See `vibe-cms docs links` |
 | `v.asset()`, `image()`, `video()`, `file()` | `{ asset, …per-usage fields }` | See `vibe-cms docs media` |
 
 Every builder also takes `label` and `description` (shown in the editor), `icon` (shown next to the label, e.g. in a block menu), `widget` (a custom editor, see `vibe-cms docs widgets`), `readOnly` (shown, not editable: for values code maintains) and `hidden` (not shown at all).
@@ -108,12 +109,14 @@ A union of objects with a `v.literal` discriminant gets a type picker in the edi
 // examples/schemas/src/unions.ts
 // A union of objects told apart by a literal `kind`: the editor shows a type picker,
 // and narrowing on `kind` narrows the TypeScript type.
-const link = v.union([
-  v.object({ kind: v.literal("internal"), page: v.ref("page") }, { label: "Page on this site" }),
-  v.object({ kind: v.literal("external"), url: v.text({ format: "url" }) }, { label: "Web address" }),
-  v.object({ kind: v.literal("email"), address: v.text({ format: "email" }) }, { label: "Email" })
+const media = v.union([
+  v.object({ kind: v.literal("image"), image: image({ alt: "required" }) }, { label: "Image" }),
+  v.object({ kind: v.literal("video"), url: v.text({ format: "url" }), poster: v.optional(image()) }, { label: "Video" }),
+  v.object({ kind: v.literal("quote"), text: v.text({ multiline: true }), by: v.optional(v.text()) }, { label: "Quote" })
 ]);
 ```
+
+A link to a page or another website isn't a union of a reference and a URL: `v.link({ external: true })` is one field with one picker, and comes back with its address (`vibe-cms docs links`).
 
 An array of such a union is how block lists work: `vibe-cms docs blocks`.
 
@@ -126,7 +129,7 @@ export type EventInput = Infer<typeof event>;
 export type EventResult = InferOutput<typeof event>;
 ```
 
-`Infer` and `InferOutput` (from `vibe-cms`) take a schema or a collection (`config.schemas.event`). They differ for media: the stored shape has `{ asset: "ast_…", alt }`, the output adds `url`, `width`, `mime` and so on. Query results are typed for you; see `vibe-cms docs queries`.
+`Infer` and `InferOutput` (from `vibe-cms`) take a schema or a collection (`config.schemas.event`). They differ for media and links: the stored shape has `{ asset: "ast_…", alt }`, the output adds `url`, `width`, `mime` and so on; a link's output adds `href`. Query results are typed for you; see `vibe-cms docs queries`.
 
 Schemas are also Standard Schema: `config.schemas.event["~standard"].validate(value)` validates the stored shape (references and `unique` need the database, so only the engine checks those), and `~standard.jsonSchema.input()` returns JSON Schema.
 

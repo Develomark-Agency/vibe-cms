@@ -42,7 +42,34 @@ test("renders escaped HTML and plain text", () => {
   expect(toPlainText(doc)).toContain("Some bold and a link to a post");
 });
 
-test("warns once in development about document links without linkTo", () => {
+test("document links use the href queries fill in, with their section, and linkTo overrides it", () => {
+  const resolved: RichTextDoc = [{
+    kind: "p",
+    children: [
+      { kind: "link", to: { type: "post", id: "doc_1" }, href: "/posts/hello#intro", anchor: "intro", children: [{ kind: "text", text: "a post" }] },
+      { kind: "text", text: " and " },
+      { kind: "link", to: { type: "post", id: "doc_2" }, children: [{ kind: "text", text: "an unpublished one" }] }
+    ]
+  }];
+  const html = renderRichText(resolved);
+  expect(html).toContain("<a href=\"/posts/hello#intro\">a post</a>");
+  // No href: the document isn't published (or the text didn't come from a query). Its text stays, unlinked.
+  expect(html).toContain(" and an unpublished one</p>");
+  expect(html).not.toContain("#post-doc_2");
+  // linkTo still wins where it's given, and keeps the section.
+  expect(renderRichText(resolved, { linkTo: ref => `/p/${ref.id}` })).toContain("<a href=\"/p/doc_1#intro\">a post</a>");
+  // An answer of null falls back to the resolved href.
+  expect(renderRichText(resolved, { linkTo: () => null })).toContain("<a href=\"/posts/hello#intro\">a post</a>");
+});
+
+test("round-trips a link's section through the editor", () => {
+  const withAnchor: RichTextDoc = [{ kind: "p", children: [{ kind: "link", to: { type: "post", id: "doc_1" }, anchor: "intro", children: [{ kind: "text", text: "a post" }] }] }];
+  const tiptap = toTiptap(withAnchor, () => "");
+  expect(JSON.stringify(tiptap)).toContain("vibe:post/doc_1#intro");
+  expect(fromTiptap(tiptap)).toEqual(withAnchor);
+});
+
+test("warns once in development about document links with no href", () => {
   const env = (import.meta as { env: Record<string, unknown> }).env;
   const before = env.DEV;
   const warn = console.warn;
@@ -51,10 +78,10 @@ test("warns once in development about document links without linkTo", () => {
   try {
     env.DEV = "true";
     resetLinkToWarning();
-    expect(renderRichText(doc)).toContain("<a href=\"#post-doc_1\">a post</a>");
+    expect(renderRichText(doc)).toContain(" to a post</p>");
     renderRichText(doc);
     expect(messages.length).toBe(1);
-    expect(messages[0]).toContain("linkTo");
+    expect(messages[0]).toContain("no href");
 
     // With linkTo, and in production, there's nothing to say.
     messages.length = 0;

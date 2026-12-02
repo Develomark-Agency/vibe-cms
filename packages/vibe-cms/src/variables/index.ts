@@ -5,6 +5,7 @@ import type {
   AssetSchema,
   DocumentData,
   EnumSchema,
+  LinkSchema,
   LiteralSchema,
   ObjectSchema,
   OptionalSchema,
@@ -14,7 +15,7 @@ import type {
   TextSchema,
   UnionSchema
 } from "../schema/types.ts";
-import { isBinding, isRecord, pickUnionOption, type Issue, type Path } from "../schema/validate.ts";
+import { isBinding, isRecord, LINK_HREF, pickUnionOption, type Issue, type Path } from "../schema/validate.ts";
 import { formatterRegistry, type FormatContext, type FormatterRegistry, type ValueKind } from "./formatters.ts";
 import { escapeText, parseTemplate, serializeUse, type FormatStep, type VariableUse } from "./tokens.ts";
 import { GLOBAL } from "./schema.ts";
@@ -235,6 +236,8 @@ export class VariableResolver {
       }
       case "asset":
         return isRecord(value) ? this.resolveShape((schema as AssetSchema).fields, value) : value;
+      case "link":
+        return isRecord(value) && typeof value.href === "string" ? { ...value, href: this.text(value.href) } : value;
       case "record": {
         if(!isRecord(value)) return value;
         const item = (schema as RecordSchema).value;
@@ -308,6 +311,9 @@ export function findUses(schema: AnySchema, value: unknown, registry?: Formatter
       case "asset":
         if(isRecord(val)) for(const [key, field] of Object.entries((s as AssetSchema).fields)) visit(field, val[key], [...p, key]);
         return;
+      case "link":
+        if(isRecord(val) && typeof val.href === "string") visit(LINK_HREF, val.href, [...p, "href"]);
+        return;
       case "record":
         if(isRecord(val)) for(const [key, item] of Object.entries(val)) visit((s as RecordSchema).value, item, [...p, key]);
         return;
@@ -377,6 +383,11 @@ export function renameUses(schema: AnySchema, value: unknown, from: string, to: 
         for(const [key, field] of Object.entries((s as AssetSchema).fields)) if(key in val) out[key] = visit(field, val[key]);
         return out;
       }
+      case "link": {
+        if(!isRecord(val) || typeof val.href !== "string") return val;
+        const href = visit(LINK_HREF, val.href);
+        return href === val.href ? val : { ...val, href };
+      }
       case "record":
         return isRecord(val) ? Object.fromEntries(Object.entries(val).map(([key, item]) => [key, visit((s as RecordSchema).value, item)])) : val;
       case "union": {
@@ -399,6 +410,13 @@ export function fitsField(field: AnySchema, variable: AnySchema): boolean {
   if(f.type !== s.type) return false;
   switch(f.type) {
     case "ref": return (f as RefSchema).to === (s as RefSchema).to;
+    case "link": {
+      // Every collection the variable may point at must be one the field may, and URLs only where the field takes them.
+      const fieldTo = (f as LinkSchema).to;
+      const variableTo = (s as LinkSchema).to;
+      const targets = !fieldTo || (variableTo !== undefined && variableTo.every(type => fieldTo.includes(type)));
+      return targets && (!(s as LinkSchema).external || Boolean((f as LinkSchema).external));
+    }
     case "enum": return (s as EnumSchema).values.every(value => (f as EnumSchema).values.includes(value));
     case "literal": return (f as LiteralSchema).value === (s as LiteralSchema).value;
     case "array": return fitsField((f as ArraySchema).item, (s as ArraySchema).item);
@@ -437,6 +455,7 @@ export function describeSchema(schema: AnySchema): string {
     case "ref": return (s as RefSchema).to ? `a reference to a ${(s as RefSchema).to}` : "a reference";
     case "array": return "a list";
     case "enum": return "a choice";
+    case "link": return "a link";
     default: return /^[aeiou]/.test(s.type) ? `an ${s.type}` : `a ${s.type}`;
   }
 }

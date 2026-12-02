@@ -30,6 +30,7 @@ const { title, description, wide } = Astro.props;
       header.site { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent); padding-bottom: 1rem; margin-bottom: 2rem; }
       header.site a { text-decoration: none; color: inherit; font-weight: 700; font-size: 1.25rem; }
       header.site p { margin: 0; opacity: .6; font-size: .9rem; }
+      header.site a.cta { margin-left: auto; font-size: .9rem; font-weight: 600; padding: .3rem .8rem; border-radius: 999px; background: var(--accent); color: white; }
       .tag { display: inline-block; font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); margin-right: .25rem; }
       img { max-width: 100%; height: auto; border-radius: .75rem; }
     </style>
@@ -39,6 +40,7 @@ const { title, description, wide } = Astro.props;
       <header class="site">
         <a href="/">{site.title}</a>
         {site.tagline && <p data-vibe-field={site.taglineField}>{site.tagline}</p>}
+        {site.cta && <a class="cta" href={site.cta.href} data-vibe-field={site.cta.field}>{site.cta.label}</a>}
       </header>
       <slot />
     </div>

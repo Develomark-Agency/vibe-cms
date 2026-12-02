@@ -2,6 +2,8 @@
 
 Linking documents with `v.ref()`: what's stored, how integrity is enforced, and expanding references (and reverse references) in queries with `with`.
 
+For a link a page renders as `<a href>` (a button, a menu item), use `v.link()` instead: it comes back from queries with the target's address (`vibe-cms docs links`).
+
 ```ts
 // examples/schemas/src/references.ts
   collections: {
@@ -73,4 +75,4 @@ A targeted reference is a string column, so `eq(post.author, authorId)` works; a
 
 ## In rich text
 
-Links inside `richText()` can point at documents too (`{ to: { type, id } }`); `renderRichText(doc, { linkTo })` turns them into URLs. See `vibe-cms docs rich-text`.
+Links inside `richText()` can point at documents too (`{ to: { type, id } }`), with the same integrity checks. Queries fill in each one's `href` from the document's `url`, so `renderRichText` needs nothing else. See `vibe-cms docs rich-text` and `vibe-cms docs links`.

@@ -25,7 +25,7 @@ if(!entry) return new Response("Not found", { status: 404 });
     )}
     <h1 data-vibe-field={field(entry, "title")}>{entry.title}</h1>
     <p><small>{entry.readingMinutes ? `${entry.readingMinutes} min read · ` : ""}<time data-vibe-field={field(entry, "publishedAt")}>{new Date(entry.publishedAt).toLocaleDateString("en", { dateStyle: "long", timeZone: "UTC" })}</time>{entry.author && <> · <span data-vibe-field={field(entry.author, "name")}>{entry.author.name}</span></>}</small></p>
-    <Fragment set:html={renderRichText(entry.body, { linkTo: ref => `/${ref.type}s/${ref.id}` })} />
+    <Fragment set:html={renderRichText(entry.body)} />
   </article>
   <p><a href="/">← All posts</a></p>
   <script is:inline define:vars={{ id: entry.id }}>

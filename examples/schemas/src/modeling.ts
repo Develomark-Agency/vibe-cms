@@ -7,11 +7,8 @@ import v from "vibe-cms/schema";
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export const STATES = ["CT", "MA", "NY", "RI"] as const;
 
-// A link is a reference, never a path string. `v.ref("page")` follows the page when it moves.
-const link = v.union([
-  v.object({ kind: v.literal("page"), page: v.ref("page") }, { label: "Page on this site" }),
-  v.object({ kind: v.literal("external"), url: v.text({ format: "url" }) }, { label: "Web address" })
-]);
+// A link is a link field, never a path string: it follows the page when it moves, and queries return its address.
+const link = v.link({ external: true });
 
 export default defineConfig({
   // A value repeated across content: set once on the Variables page, used as {{phone}} anywhere.
@@ -107,7 +104,7 @@ export default defineConfig({
       })
     },
 
-    // Navigation and footer: singletons whose links are references.
+    // Navigation and footer: singletons whose links are link fields.
     navigation: {
       singleton: true,
       schema: v.object({ items: v.array(v.object({ label: v.text(), link })) })

@@ -4,6 +4,7 @@ import type {
   AssetSchema,
   DateSchema,
   EnumSchema,
+  LinkSchema,
   LiteralSchema,
   NumberSchema,
   ObjectSchema,
@@ -16,6 +17,7 @@ import type {
   JsonObject,
   JsonValue
 } from "./types.ts";
+import { isAnchor, isExternalHref, isLinkNode, isLinkValue, linkTarget, normalizeAnchor } from "../links.ts";
 
 /** Keys and array indexes from the document root to a field: `["sessions", 0, "title"]`. */
 export type Path = Array<string | number>;
@@ -154,6 +156,8 @@ function check(schema: AnySchema, value: unknown, path: Path, issues: Issue[], o
       }
       return { type: ref.type, id: ref.id };
     }
+    case "link":
+      return checkLink(schema as LinkSchema, value, path, issues, options);
     case "asset": {
       const s = schema as AssetSchema;
       const asset = value as { asset?: unknown };
@@ -164,6 +168,37 @@ function check(schema: AnySchema, value: unknown, path: Path, issues: Issue[], o
     default:
       return fail(`Unknown field type "${schema.type}"`);
   }
+}
+
+/** The schema a link's `href` is checked against: text that reads variables. */
+export const LINK_HREF: TextSchema = { kind: "field", type: "text" } as TextSchema;
+
+function checkLink(s: LinkSchema, value: unknown, path: Path, issues: Issue[], options: ValidateOptions): unknown {
+  function fail(message: string, at: Path = path) {
+    issues.push({ path: at, message });
+    return value;
+  }
+  const allowed = s.to?.length ? s.to.map(type => `a ${type}`).join(" or ") : "a page on this site";
+  if(!isRecord(value)) return fail(s.external ? "Must be a link: a document or a URL" : "Must be a link to a document");
+  if(value.to !== undefined && value.to !== null) {
+    const to = value.to;
+    if(!isRecord(to) || typeof to.type !== "string" || typeof to.id !== "string" || !to.id) {
+      return fail("Must be a document: { type, id }", [...path, "to"]);
+    }
+    if(s.to && !s.to.includes(to.type)) return fail(`Must link to ${allowed}`, [...path, "to"]);
+    const anchor = normalizeAnchor(value.anchor);
+    if(value.anchor !== undefined && value.anchor !== null && typeof value.anchor !== "string") fail("Must be text", [...path, "anchor"]);
+    if(anchor !== undefined && !isAnchor(anchor)) fail("Must be a section ID, like pricing: no spaces", [...path, "anchor"]);
+    return { to: { type: to.type, id: to.id }, ...(anchor !== undefined ? { anchor } : {}) };
+  }
+  if(typeof value.href === "string" && value.href.trim() !== "") {
+    if(!s.external) return fail(`Must link to ${allowed}, not a URL`);
+    const href = value.href.trim();
+    const reads = options.text ? options.text(href, LINK_HREF) : href;
+    if(!isExternalHref(reads)) return fail("Must be a URL starting with https://, mailto: or tel:, or a path like /contact", [...path, "href"]);
+    return { href };
+  }
+  return fail("Required");
 }
 
 /** Input arrives as untrusted JSON; this is the one place it's treated as a plain object. */
@@ -211,8 +246,9 @@ export function matchesDiscriminators(option: AnySchema, value: unknown): boolea
 }
 
 export interface FoundReference {
-  kind: "ref" | "asset",
-  schema: RefSchema | AssetSchema,
+  /** `link`: a link field's document, `{ type, id }`, found at its `to`. */
+  kind: "ref" | "asset" | "link",
+  schema: RefSchema | AssetSchema | LinkSchema,
   value: unknown,
   path: Path
 }
@@ -232,6 +268,11 @@ export function findReferences(schema: AnySchema, value: unknown, path: Path = [
       case "ref":
         if(isRefValue(s as RefSchema, v)) found.push({ kind: "ref", schema: s as RefSchema, value: v, path: p });
         return;
+      case "link": {
+        const target = linkTarget(v);
+        if(target) found.push({ kind: "link", schema: s as LinkSchema, value: target, path: [...p, "to"] });
+        return;
+      }
       case "asset":
         if(isAssetValue(v)) found.push({ kind: "asset", schema: s as AssetSchema, value: v, path: p });
         for(const [key, field] of Object.entries((s as AssetSchema).fields)) {
@@ -254,6 +295,65 @@ export function findReferences(schema: AnySchema, value: unknown, path: Path = [
   }
   visit(schema, value, path);
   return found;
+}
+
+const linkSchemas = new WeakMap<AnySchema, boolean>();
+
+/** Whether a schema holds any link field or rich text link node, so values without them needn't be walked. */
+export function hasLinks(schema: AnySchema): boolean {
+  const known = linkSchemas.get(schema);
+  if(known !== undefined) return known;
+  let found: boolean;
+  switch(schema.type) {
+    case "link": found = true; break;
+    case "optional": found = hasLinks((schema as OptionalSchema).inner); break;
+    case "array": found = hasLinks((schema as ArraySchema).item); break;
+    case "record": found = hasLinks((schema as RecordSchema).value); break;
+    case "union": found = (schema as UnionSchema).options.some(hasLinks); break;
+    case "asset": found = Object.values((schema as AssetSchema).fields).some(hasLinks); break;
+    case "object": found = isLinkNode(schema) || Object.values((schema as ObjectSchema).shape).some(hasLinks); break;
+    default: found = false;
+  }
+  linkSchemas.set(schema, found);
+  return found;
+}
+
+/**
+ * Rebuilds a value with every link passed through `fn`: link fields' values (`field`) and rich text link nodes
+ * (`node`, after their children). Values that aren't links are left alone.
+ */
+export function mapLinks(
+  schema: AnySchema,
+  value: unknown,
+  fn: (value: { readonly [key: string]: unknown }, kind: "field" | "node", schema: AnySchema) => unknown
+): unknown {
+  if(value === undefined || value === null || isBinding(value)) return value;
+  switch(schema.type) {
+    case "optional":
+      return mapLinks((schema as OptionalSchema).inner, value, fn);
+    case "link":
+      return isLinkValue(value) ? fn(value, "field", schema) : value;
+    case "array":
+      return Array.isArray(value) ? value.map(item => mapLinks((schema as ArraySchema).item, item, fn)) : value;
+    case "record":
+      return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapLinks((schema as RecordSchema).value, item, fn)])) : value;
+    case "asset":
+    case "object": {
+      if(!isRecord(value)) return value;
+      const shape = schema.type === "asset" ? (schema as AssetSchema).fields : (schema as ObjectSchema).shape;
+      const out: { [key: string]: unknown } = { ...value };
+      for(const [key, field] of Object.entries(shape)) {
+        if(key in out && hasLinks(field)) out[key] = mapLinks(field, out[key], fn);
+      }
+      return isLinkNode(schema) ? fn(out, "node", schema) : out;
+    }
+    case "union": {
+      const option = pickUnionOption(schema as UnionSchema, value);
+      return option ? mapLinks(option, value, fn) : value;
+    }
+    default:
+      return value;
+  }
 }
 
 export function isRefValue(schema: RefSchema, value: unknown): boolean {
@@ -304,6 +404,9 @@ export function shapeMismatches(schema: AnySchema, value: unknown, path: Path = 
         return;
       case "ref":
         if(!isRefValue(s as RefSchema, v)) wrong((s as RefSchema).to ? `a reference to a ${(s as RefSchema).to} (its document ID)` : "a reference ({ type, id })");
+        return;
+      case "link":
+        if(!isLinkValue(v)) wrong("a link: { to: { type, id } } for a document, or { href } for a URL");
         return;
       case "asset":
         if(!isAssetValue(v)) return void wrong("a media library file ({ asset: \"ast_…\" }, uploaded with assets.upload)");

@@ -4,6 +4,7 @@ import type {
   AssetSchema,
   DateSchema,
   EnumSchema,
+  LinkSchema,
   LiteralSchema,
   NumberSchema,
   ObjectSchema,
@@ -130,6 +131,38 @@ function convert(schema: AnySchema): Record<string, unknown> {
         properties: { type: { type: "string", description: "Content type" }, id: { type: "string", description: "Document ID" } },
         required: ["type", "id"],
         additionalProperties: false
+      });
+    }
+    case "link": {
+      const s = schema as LinkSchema;
+      const types = s.to?.length ? { enum: [...s.to] } : {};
+      const document = {
+        type: "object",
+        properties: {
+          to: {
+            type: "object",
+            description: s.to?.length ? `The document linked to: one of ${s.to.join(", ")}` : "The document linked to: one of the site's pages (a document whose collection has a url)",
+            properties: { type: { type: "string", description: "Content type", ...types }, id: { type: "string", description: "Document ID" } },
+            required: ["type", "id"],
+            additionalProperties: false
+          },
+          anchor: { type: "string", description: "A section of the page to link to: its ID, without the #" }
+        },
+        required: ["to"],
+        additionalProperties: false
+      };
+      if(!s.external) return annotate(s, { ...document, description: s.description ?? "A link to a document on this site. `links.match` turns a path into one" });
+      return annotate(s, {
+        description: s.description ?? "A link: to a document on this site (`links.match` turns a path into one), or to a URL",
+        anyOf: [
+          document,
+          {
+            type: "object",
+            properties: { href: { type: "string", description: "https://…, mailto:…, tel:… ({{variables}} work) or a path no document has, like /search" } },
+            required: ["href"],
+            additionalProperties: false
+          }
+        ]
       });
     }
     case "asset": {

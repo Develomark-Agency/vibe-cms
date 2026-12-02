@@ -1,4 +1,4 @@
-import { getSchema, HttpError, pagesType, type AnyConfig } from "../config.ts";
+import { getSchema, HttpError, linkableTypes, pagesType, type AnyConfig } from "../config.ts";
 import type { SiteOrg } from "./org.ts";
 import type { RoleStore } from "./roles.ts";
 import type { SignInConfig } from "./signin.ts";
@@ -10,13 +10,16 @@ import type {
   AssetMeta,
   AssetSchema,
   DocumentData,
+  LinkSchema,
+  LinkTarget,
   ObjectSchema,
   OptionalSchema,
   RefSchema,
   TextSchema,
   UnionSchema
 } from "../schema/types.ts";
-import { findReferences, isAssetValue, isRecord, pickUnionOption, schemaAt, shapeMismatches, validate, type Issue } from "../schema/validate.ts";
+import { findReferences, hasLinks, isAssetValue, isRecord, mapLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type Issue } from "../schema/validate.ts";
+import { documentLink, isExternalHref, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../links.ts";
 import type { Session, WriteAction } from "../server/index.ts";
 import { analyzeImage, extensionFor, mimeFor, mimeMatches } from "./analyze.ts";
 import { BACKUP_ACCESS_KEY, backupAccess, can, canPlugin, require, requirePlugin, type Permit, type PluginPermit } from "./auth.ts";
@@ -32,7 +35,7 @@ import { serveTransformed, type ImageHealth } from "./images.ts";
 import { hasMetadataSupport, stripMetadata } from "../media/metadata.ts";
 import type { HookArgs, PluginHost } from "./plugins.ts";
 import { ftsQuery, jsonPath, searchWords, SqlBuilder } from "./sql.ts";
-import { covers, documentUrl, isDynamic, type RedirectSource, type RuleInput } from "../redirects.ts";
+import { covers, documentUrl, isDynamic, normalizePath, type RedirectSource, type RuleInput } from "../redirects.ts";
 import { titleField } from "../title.ts";
 import { ownedByTemplate, ownerOf, type OwnedPath, type PagePath, type PagePaths } from "../page-paths.ts";
 import { toRedirect, type RedirectFilter, type RedirectStore } from "./redirects.ts";
@@ -279,6 +282,51 @@ export interface PublishSelection {
 
 /** A document row with the copy this reader edits (`draft`) and whether anyone has unpublished changes. */
 type WorkingRow = DocumentRow & { draft: string | null, pending: number, pending_by: string };
+
+/** A path with its escapes decoded, for comparing addresses written either way. */
+function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/** A link target as a map key. */
+function targetKey(target: LinkTarget): string {
+  return `${target.type}/${target.id}`;
+}
+
+/**
+ * The placeholders a `url` template fills to make `path`, or null when it can't make it: `/posts/{slug}` and
+ * `/posts/hello` → `slug` is `hello`.
+ */
+export function matchTemplate(template: string, path: string): Array<[string, string]> | null {
+  const keys: string[] = [];
+  const source = template.split(/(\{\w+\})/).map(part => {
+    const key = /^\{(\w+)\}$/.exec(part)?.[1];
+    if(!key) return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    keys.push(key);
+    return "(.+?)";
+  }).join("");
+  const match = new RegExp(`^${source}$`).exec(path) ?? new RegExp(`^${source}$`).exec(`${path}/`);
+  if(!match) return null;
+  try {
+    return keys.map((key, i) => [key, decodeURIComponent(match[i + 1]!)]);
+  } catch {
+    return null;
+  }
+}
+
+/** A document as the link picker shows it: its title, where it lives, and whether it's live. */
+export interface LinkDocument {
+  type: string,
+  id: string,
+  title: string,
+  /** Where it lives on the site: its live address, or before it's published, the one it will have. */
+  url: string | null,
+  status: DocumentMeta["status"]
+}
 
 /** A trashed document row: its branches travel with it. Older entries carry a `draft` instead. */
 type TrashedDocument = DocumentRow & { branches?: BranchRow[], draft?: string };
@@ -528,10 +576,20 @@ export class Engine {
 
   private async run(query: SerializedQuery): Promise<unknown> {
     const drafts = Boolean(query.drafts);
+    const args = query.args ?? {};
+    // Any type's: it answers only for the types this reader may read.
+    if(query.op === "linkFor") {
+      if(typeof args.path !== "string") throw new HttpError(400, "linkFor needs a path");
+      return this.linkFor(args.path, { locale: args.locale, drafts });
+    }
     if(drafts && !this.scope.trusted) require(this.state, this.scope.session, { action: "read", type: query.type });
     getSchema(this.config, query.type);
-    const args = query.args ?? {};
     switch(query.op) {
+      case "urlOf": {
+        if(typeof args.id !== "string") throw new HttpError(400, "urlOf needs an id");
+        const target = { type: query.type, id: args.id };
+        return (await this.linkUrls([target], this.locale(args.locale), drafts)).get(targetKey(target)) ?? null;
+      }
       case "findMany":
         return this.find(query.type, args, drafts);
       case "findFirst":
@@ -590,6 +648,7 @@ export class Engine {
     // Drafts may be invalid by design; a published copy that doesn't fit was stored under an older schema.
     if(!drafts) checkStoredShape(type, schema, docs);
     docs = await this.resolveAssets(schema, docs);
+    if(hasLinks(schema)) docs = await this.resolveLinks(schema, docs, locale, drafts);
     if(args.with) await this.expand(type, docs, args.with, locale, drafts);
     if(this.state.plugins.has.read) {
       for(const doc of docs) {
@@ -824,6 +883,78 @@ export class Engine {
       return { url: this.assetUrl(row), mime: row.mime, size: row.size, filename: row.filename, ...meta, meta, ...own };
     };
     return docs.map(doc => mapAssets(schema, doc, resolve) as Doc);
+  }
+
+  /**
+   * Adds `href` to links: link fields become `{ to, anchor, href }` (or `{ href }` for a URL), and rich text link
+   * nodes to a document get the document's address as `href`. Links to documents that aren't published (live
+   * reads), no longer exist or have no address get `href: null` (nodes: no `href`).
+   */
+  private async resolveLinks(schema: ObjectSchema, docs: Doc[], locale: string, drafts: boolean): Promise<Doc[]> {
+    const targets: LinkTarget[] = [];
+    for(const doc of docs) {
+      mapLinks(schema, doc, value => {
+        const target = linkTarget(value);
+        if(target) targets.push(target);
+        return value;
+      });
+    }
+    const urls = targets.length ? await this.linkUrls(targets, locale, drafts) : new Map<string, string | null>();
+    return docs.map(doc => mapLinks(schema, doc, (value, kind) => {
+      const target = linkTarget(value);
+      const anchor = normalizeAnchor(value.anchor);
+      const url = target ? urls.get(targetKey(target)) ?? null : null;
+      if(kind === "node") {
+        if(!target) return value;
+        const { href: _, ...node } = value;
+        return url ? { ...node, href: withAnchor(url, anchor) } : node;
+      }
+      if(target) return { to: target, ...(anchor ? { anchor } : {}), href: url ? withAnchor(url, anchor) : null };
+      // Checked again as it reads now: a draft needn't be valid, and a variable it uses may have changed since.
+      const href = typeof value.href === "string" ? outputHref(value.href) : null;
+      return { href: href !== null && isExternalHref(href) ? href : null };
+    }) as Doc);
+  }
+
+  /** Addresses already worked out in this request, by locale, drafts and document. */
+  private linkCache = new Map<string, string | null>();
+
+  /**
+   * Where each document lives on the site, keyed `type/id`: from its live copy, or with `drafts` the reader's
+   * working copy (for types the reader can read), in `locale` or else the default locale. Null for a document
+   * that isn't there (unpublished, deleted, another type) or whose collection gives no address.
+   */
+  async linkUrls(targets: readonly LinkTarget[], locale: string, drafts: boolean): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    function cacheKey(target: LinkTarget) {
+      return `${locale}\u0000${drafts}\u0000${targetKey(target)}`;
+    }
+    const missing = targets.filter(target => {
+      const key = cacheKey(target);
+      if(!this.linkCache.has(key)) return true;
+      out.set(targetKey(target), this.linkCache.get(key)!);
+      return false;
+    });
+    const ids = [...new Set(missing.filter(t => t.type in this.config.schemas && this.hasUrl(t.type)).map(t => t.id))];
+    const rows: WorkingRow[] = [];
+    for(const chunk of chunks(ids, MAX_PARAMS - 3)) {
+      rows.push(...await all<WorkingRow>(this.db,
+        `SELECT ${workingColumns()} FROM vibe_documents d WHERE d.id IN (${chunk.map(() => "?").join(", ")}) AND d.locale IN (?, ?)`,
+        [this.reader, ...chunk, locale, this.defaultLocale]));
+    }
+    for(const target of missing) {
+      let url: string | null = null;
+      if(target.type in this.config.schemas && this.hasUrl(target.type)) {
+        const ownDrafts = drafts && (this.scope.trusted || can(this.state, this.scope.session, { action: "read", type: target.type }));
+        const copies = rows.filter(row => row.id === target.id && row.type === target.type && (ownDrafts ? row.draft : row.published));
+        const row = copies.find(r => r.locale === locale) ?? copies.find(r => r.locale === this.defaultLocale);
+        const json = row ? (ownDrafts ? row.draft : row.published) : null;
+        if(json) url = this.documentUrl(target.type, parseCopy(getSchema(this.config, target.type), json), target.id, locale);
+      }
+      this.linkCache.set(cacheKey(target), url);
+      out.set(targetKey(target), url);
+    }
+    return out;
   }
 
   // --- Documents (editor API) ------------------------------------------------
@@ -1124,9 +1255,10 @@ export class Engine {
     const found = findReferences(schema, value);
     if(found.length === 0) return [];
     const issues: Issue[] = [];
-    const refIds = found.filter(f => f.kind === "ref").map(f => {
+    const refIds = found.filter(f => f.kind === "ref" || f.kind === "link").map(f => {
+      if(f.kind === "link") return { ...f, ...(f.value as LinkTarget) };
       const s = f.schema as RefSchema;
-      return { ...f, id: s.to ? f.value as string : (f.value as { id: string }).id };
+      return { ...f, id: s.to ? f.value as string : (f.value as { id: string }).id, type: undefined };
     });
     const types = new Map<string, string>();
     for(const chunk of chunks([...new Set(refIds.map(r => r.id))])) {
@@ -1135,6 +1267,14 @@ export class Engine {
     }
     for(const ref of refIds) {
       const actual = types.get(ref.id);
+      if(ref.kind === "link") {
+        // A link names the document's type too; it must still be that type.
+        if(!actual || actual !== ref.type) issues.push({ path: ref.path, message: "The linked document does not exist" });
+        else if(!(ref.schema as LinkSchema).to && !this.hasUrl(actual)) {
+          issues.push({ path: ref.path, message: `${this.config.collections?.[actual]?.label ?? actual} documents have no address on the site, so they can't be linked to` });
+        }
+        continue;
+      }
       const expected = (ref.schema as RefSchema).to;
       if(!actual) issues.push({ path: ref.path, message: "Referenced document does not exist" });
       else if(expected && actual !== expected) issues.push({ path: ref.path, message: `Must reference a ${expected}` });
@@ -2734,6 +2874,168 @@ export class Engine {
     const owner = ownerOf(doc.path, this.ownedPaths(type));
     if(!owner) return [];
     return [{ path: ["path"], message: owner.exact ? `${owner.prefix} is taken by ${owner.type} documents` : `Addresses under ${owner.prefix} are taken by ${owner.type} documents` }];
+  }
+
+  // --- Links -----------------------------------------------------------------
+
+  /**
+   * The document at an address on the site, as a link field's value: `/services/packing#pricing` →
+   * `{ to: { type: "service", id }, anchor: "pricing" }`. Takes a path, or a full URL on this site. Live
+   * documents, or with `drafts` the reader's working copies. Null when no document lives there.
+   */
+  async linkFor(input: string, options: { locale?: string, drafts?: boolean } = {}): Promise<{ to: LinkTarget, anchor?: string } | null> {
+    const address = await this.sitePath(input);
+    if(!address) return null;
+    const locale = this.locale(options.locale);
+    for(const type of linkableTypes(this.config)) {
+      const readable = this.scope.trusted || can(this.state, this.scope.session, { action: "read", type });
+      const id = await this.documentAt(type, address.path, locale, Boolean(options.drafts) && readable);
+      if(id) return documentLink(type, id, address.anchor);
+    }
+    return null;
+  }
+
+  /** A path (and anchor) on this site from what someone pasted: a path, or a URL on the site's own host. */
+  private async sitePath(input: string): Promise<{ path: string, anchor?: string } | null> {
+    let text = input.trim();
+    if(/^https?:\/\//i.test(text)) {
+      let url: URL;
+      try {
+        url = new URL(text);
+      } catch {
+        return null;
+      }
+      const hosts = [this.scope.origin ? new URL(this.scope.origin).host : null, (await this.detectedSite())?.host ?? null];
+      if(!hosts.includes(url.host) && !hosts.includes(url.hostname)) return null;
+      text = `${url.pathname}${url.search}${url.hash}`;
+    }
+    if(!text.startsWith("/") || text.startsWith("//")) return null;
+    const hash = text.indexOf("#");
+    const path = hash < 0 ? text : text.slice(0, hash);
+    // A query string asks for something the document's page alone isn't.
+    if(path.includes("?")) return null;
+    const anchor = hash < 0 ? undefined : normalizeAnchor(decodeURIComponent(text.slice(hash + 1)));
+    return { path: normalizePath(path), ...(anchor ? { anchor } : {}) };
+  }
+
+  /** The ID of the document of `type` that lives at `path`, if any. */
+  private async documentAt(type: string, path: string, locale: string, drafts: boolean): Promise<string | null> {
+    const settings = this.config.collections?.[type];
+    const template = typeof settings?.url === "string" ? settings.url : typeof settings?.url === "function" ? null
+      : settings?.preview?.startsWith("/") ? settings.preview : null;
+    let where: Condition | undefined;
+    if(template) {
+      const match = matchTemplate(template, path);
+      if(!match) return null;
+      const conditions: Condition[] = [];
+      for(const [key, value] of match) {
+        if(key === "locale") {
+          if(value !== locale) return null;
+        } else if(key === "id") {
+          conditions.push({ op: "eq", path: ["id"], value });
+        } else {
+          // Numbers fill templates too: `/items/{number}`.
+          const number = /^-?\d+(?:\.\d+)?$/.test(value) ? Number(value) : null;
+          conditions.push(number === null ? { op: "eq", path: [key], value } : { op: "in", path: [key], values: [value, number] });
+        }
+      }
+      where = { op: "and", conditions };
+    } else if(this.isPages(type) && !settings?.url) {
+      where = { op: "eq", path: ["path"], value: path };
+    }
+    // Without a template to read (a `url` function), every document is a candidate.
+    const source = this.source(type, locale, drafts);
+    const sql = new SqlBuilder(drafts ? "c.draft" : "c.published");
+    const condition = sql.where(where);
+    const rows = await all<{ id: string, data: string | null }>(this.db,
+      `SELECT c.id, ${drafts ? "c.draft" : "c.published"} AS data FROM ${source.sql} c WHERE ${condition} LIMIT ${where ? 20 : 5000}`,
+      [...source.params, ...sql.params]);
+    const schema = getSchema(this.config, type);
+    // Addresses are compared decoded: `/posts/café` as typed is `/posts/caf%C3%A9` as worked out.
+    const wanted = decodePath(path);
+    for(const row of rows) {
+      if(!row.data) continue;
+      const url = this.documentUrl(type, parseCopy(schema, row.data), row.id, locale);
+      if(url !== null && decodePath(url) === wanted) return row.id;
+    }
+    return null;
+  }
+
+  /** Documents a link picker can offer, by title, for the types given or every type whose documents have an address. */
+  async searchLinks(input: { query?: string, types?: string[], locale?: string, limit?: number }): Promise<{ results: LinkDocument[] }> {
+    if(!this.scope.trusted && !this.scope.session) throw new HttpError(401, "Sign in required");
+    const locale = this.locale(input.locale);
+    const types = (input.types?.length ? input.types.filter(type => type in this.config.schemas && type !== VARIABLES_TYPE) : linkableTypes(this.config))
+      .filter(type => this.scope.trusted || can(this.state, this.scope.session, { action: "read", type }));
+    if(!types.length) return { results: [] };
+    const limit = Math.min(Math.max(input.limit ?? 30, 1), 50);
+    let found: Array<{ id: string, type: string }>;
+    if(searchWords(input.query ?? "").length) {
+      found = await all<{ id: string, type: string }>(this.db,
+        `SELECT id, type FROM vibe_search WHERE vibe_search MATCH ? AND locale IN (?, ?) AND type IN (${types.map(() => "?").join(", ")})
+          ORDER BY bm25(vibe_search, 0, 0, 0, 10, 1) LIMIT ?`,
+        [ftsQuery(input.query!), locale, this.defaultLocale, ...types, limit * 2]);
+    } else {
+      // Nothing typed yet: the most recently edited of each type.
+      const each = Math.max(Math.floor(limit / types.length), 3);
+      found = (await Promise.all(types.map(type => all<{ id: string, type: string }>(this.db,
+        "SELECT id, type FROM vibe_documents WHERE type = ? AND locale IN (?, ?) ORDER BY updated_at DESC LIMIT ?",
+        [type, locale, this.defaultLocale, each * 2])))).flat();
+    }
+    const unique = [...new Map(found.map(row => [targetKey(row), row])).values()];
+    const described = await this.describeLinks(unique, locale);
+    const order = new Map(types.map((type, i) => [type, i]));
+    const results = described.filter((doc): doc is LinkDocument => doc !== null)
+      // Grouped by collection, in the order given; best matches first within each.
+      .map((doc, i) => ({ doc, i }))
+      .sort((a, b) => (order.get(a.doc.type)! - order.get(b.doc.type)!) || a.i - b.i)
+      .map(({ doc }) => doc);
+    const perType = new Map<string, number>();
+    return {
+      results: results.filter(doc => {
+        const n = perType.get(doc.type) ?? 0;
+        perType.set(doc.type, n + 1);
+        return input.query?.trim() ? true : n < Math.max(Math.floor(limit / types.length), 3);
+      }).slice(0, limit)
+    };
+  }
+
+  /** What a link picker shows for each document: title, address, status. Null for one that doesn't exist or can't be read. */
+  async describeLinks(targets: readonly LinkTarget[], localeInput?: string): Promise<Array<LinkDocument | null>> {
+    const locale = this.locale(localeInput);
+    const ids = [...new Set(targets.map(t => t.id))];
+    const rows: WorkingRow[] = [];
+    for(const chunk of chunks(ids, MAX_PARAMS - 3)) {
+      rows.push(...await all<WorkingRow>(this.db,
+        `SELECT ${workingColumns()} FROM vibe_documents d WHERE d.id IN (${chunk.map(() => "?").join(", ")}) AND d.locale IN (?, ?)`,
+        [this.owner, ...chunk, locale, this.defaultLocale]));
+    }
+    return targets.map(target => {
+      if(!(target.type in this.config.schemas)) return null;
+      if(!this.scope.trusted && !can(this.state, this.scope.session, { action: "read", type: target.type })) return null;
+      const copies = rows.filter(row => row.id === target.id && row.type === target.type);
+      const row = copies.find(r => r.locale === locale) ?? copies.find(r => r.locale === this.defaultLocale);
+      if(!row) return null;
+      const schema = getSchema(this.config, target.type);
+      const live = parseCopy(schema, row.published);
+      const draft = parseCopy(schema, row.draft);
+      return {
+        type: target.type,
+        id: target.id,
+        title: this.titleOf(target.type, draft ?? live),
+        url: this.hasUrl(target.type) ? this.documentUrl(target.type, live ?? draft, target.id, locale) : null,
+        status: documentStatus(row)
+      };
+    });
+  }
+
+  /** The document at an address on this site, for the link picker: the link to store, and the document as it shows it. */
+  async matchLink(input: { url: string, locale?: string }): Promise<{ link: { to: LinkTarget, anchor?: string } | null, document: LinkDocument | null }> {
+    if(!this.scope.trusted && !this.scope.session) throw new HttpError(401, "Sign in required");
+    const link = await this.linkFor(input.url, { locale: input.locale, drafts: true });
+    if(!link) return { link: null, document: null };
+    const [document] = await this.describeLinks([link.to], input.locale);
+    return { link, document: document ?? null };
   }
 
   /** Whether documents of a type have a page whose address the CMS can work out. */
