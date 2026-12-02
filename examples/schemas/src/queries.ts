@@ -69,6 +69,12 @@ export async function authorWithPosts(cms: Cms<typeof references>, id: string) {
   return cms.query(author).findById(id, { with: { posts: { orderBy: [desc(meta.publishedAt)], limit: 5 } } });
 }
 
+export async function postWithSeries(cms: Cms<typeof references>, id: string) {
+  // `series` lists posts with `exclusive`, so the singular name finds the one series this post is in, or null.
+  const found = await cms.query(post).findById(id, { with: { series: { with: { posts: true } } } });
+  return found && { title: found.title, series: found.series?.name, parts: found.series?.posts.map(p => p.title) ?? [] };
+}
+
 const { page } = localization.schemas;
 
 export async function frenchPage(cms: Cms<typeof localization>, path: string) {

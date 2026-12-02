@@ -2,7 +2,7 @@ import { and, asc, desc, eq, has, lte, type QueryClient } from "vibe-cms/query";
 import config, { STATES } from "./modeling.ts";
 
 type Cms = QueryClient<typeof config>;
-const { business, footer, location, navigation, post, service, serviceCategory, tag, teamMember, testimonial } = config.schemas;
+const { business, footer, location, navigation, post, service, serviceCategory, serviceMap, tag, teamMember, testimonial } = config.schemas;
 
 // The region is worked out from the state, not stored next to it.
 const REGION: Record<(typeof STATES)[number], string> = { CT: "New England", MA: "New England", RI: "New England", NY: "Mid-Atlantic" };
@@ -21,18 +21,24 @@ export async function servicesByCategory(cms: Cms) {
 }
 
 export async function serviceWithFaqs(cms: Cms, slug: string) {
-  const found = await cms.query(service).findFirst({ where: eq(service.slug, slug), with: { faqs: true } });
+  // `serviceCategory` (singular) is the one category whose `exclusive` list has this service, or null.
+  const found = await cms.query(service).findFirst({ where: eq(service.slug, slug), with: { faqs: true, serviceCategory: true } });
   if(!found) return null;
-  const [category, reviews] = await cms.batch([
-    // Which category lists this service: filter on the array of references.
-    cms.query(serviceCategory).findFirst({ where: has(serviceCategory.services, found.id) }),
-    cms.query(testimonial).findMany({ where: eq(testimonial.service, found.id) })
-  ]);
-  return { service: found, category, reviews };
+  const reviews = await cms.query(testimonial).findMany({ where: eq(testimonial.service, found.id) });
+  return { service: found, category: found.serviceCategory, reviews };
 }
 
 export async function locationsInState(cms: Cms, state: (typeof STATES)[number]) {
   return cms.query(location).findMany({ where: eq(location.state, state), orderBy: [asc(location.name)] });
+}
+
+export async function serviceMapRegions(cms: Cms) {
+  // Each list holds only its region's locations, in the editors' order.
+  const map = await cms.query(serviceMap).findFirst({ with: { newEngland: true, midAtlantic: true } });
+  return [
+    { region: "New England", locations: map?.newEngland ?? [] },
+    { region: "Mid-Atlantic", locations: map?.midAtlantic ?? [] }
+  ];
 }
 
 export async function team(cms: Cms) {

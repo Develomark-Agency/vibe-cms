@@ -45,8 +45,8 @@ export default defineConfig({
     serviceCategory: {
       schema: v.object({
         name: v.text({ min: 1 }),
-        // The category owns its services and their order. The catalog plugin keeps a service in one category.
-        services: v.array(v.ref("service"))
+        // The category owns its services and their order. `exclusive` keeps a service in one category, `unique` in the list once.
+        services: v.array(v.ref("service"), { unique: true, exclusive: true })
       })
     },
     service: {

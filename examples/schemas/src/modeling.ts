@@ -44,7 +44,8 @@ export default defineConfig({
       schema: v.object({
         name: v.text({ min: 1 }),
         summary: v.optional(v.text({ multiline: true })),
-        services: v.array(v.ref("service"))
+        // `unique`: a service once per list. `exclusive`: a service in one category's list only.
+        services: v.array(v.ref("service"), { unique: true, exclusive: true })
       })
     },
     service: {
@@ -87,6 +88,18 @@ export default defineConfig({
         heading: v.optional(v.text({ label: "Page heading", when: { hasPage: true } })),
         body: richText({ label: "Page text", min: 1, when: { hasPage: true } }),
         faqs: v.array(v.ref("faq"), { label: "FAQs", when: { hasPage: true } })
+      })
+    },
+
+    // Where the business works: a list per region, each taking only locations in that region's states (`where`),
+    // and featured areas only from those with a page. A location whose state changes is flagged in its old list.
+    serviceMap: {
+      singleton: true,
+      label: "Service map",
+      schema: v.object({
+        newEngland: v.array(v.ref("location", { where: { state: ["CT", "MA", "RI"] } }), { unique: true }),
+        midAtlantic: v.array(v.ref("location", { where: { state: ["NY"] } }), { unique: true }),
+        featured: v.array(v.ref("serviceArea", { where: { hasPage: true } }), { unique: true, label: "Featured areas" })
       })
     },
 

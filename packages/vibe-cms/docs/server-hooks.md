@@ -108,22 +108,23 @@ The same document saves as a draft with no summary, and `documents.publish` answ
 
 ### A check across documents
 
-Query the other documents with `cms.query(..., { drafts: true })`: a check on what editors have saved has to see unpublished work too, or two drafts can both be published into a conflict. Leave the document being written out of the query (`ne(type.id, input.id)`), and give a `limit` if there can be more than 100 (the default). A service can be in only one category:
+Query the other documents with `cms.query(...)`: live content by default, or with `{ drafts: true }` what editors have saved too. Give a `limit` if there can be more than 100 (the default). A category can go live only once the services it lists are live, so its page never misses one:
 
 ```ts
 // examples/plugins/src/catalog/plugin.server.ts
-    // A check across documents: a service can be in only one category.
-    if(output.type !== "serviceCategory" || !output.valid) return;
-    const others = await cms.query(serviceCategory, { drafts: true }).findMany({ where: ne(serviceCategory.id, input.id), limit: 1000 });
-    for(const other of others) {
-      const shared = output.doc.services.find(id => other.services.includes(id));
-      if(!shared) continue;
-      const name = (await cms.query(service, { drafts: true }).findById(shared))?.name ?? shared;
-      throw new Error(`Service "${name}" is already in the category "${other.name}". Remove it from "${output.doc.name}" or from "${other.name}".`);
+    // A check across documents: a category goes live only with services that are live, so its page isn't missing any.
+    if(input.action !== "publish" || output.type !== "serviceCategory" || !output.valid) return;
+    const ids = output.doc.services;
+    const live = await cms.query(service).findMany({ where: inArray(service.id, ids), limit: 1000 });
+    const missing = ids.filter(id => !live.some(doc => doc.id === id));
+    if(missing.length) {
+      const drafts = await cms.query(service, { drafts: true }).findMany({ where: inArray(service.id, missing), limit: 1000 });
+      const names = drafts.map(doc => `"${doc.name}"`).join(", ");
+      throw new Error(`Publish ${names} first: the category "${output.doc.name}" lists ${missing.length === 1 ? "it" : "them"}, and only published services show on the site.`);
     }
 ```
 
-Name both documents in the message, so nobody has to hunt for the other category. The check is on the category, because the category owns the list (`vibe-cms docs modeling`).
+Name the other documents in the message, so nobody has to hunt for them. Before writing one, check the schema can't say it: a list with no repeats (`unique`), only documents with certain values (`where`) and an item in one list only (`exclusive`, as the catalog's categories use) are options on the field, and the editor's picker follows them (`vibe-cms docs references`). Those are also checked atomically with the publish, which a hook can't be: two documents published at the same moment each run their hook before either is live.
 
 ### Fill in values before validation
 
