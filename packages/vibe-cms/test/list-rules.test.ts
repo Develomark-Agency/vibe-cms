@@ -203,7 +203,7 @@ describe("where", () => {
     const { miami, hartford } = await towns();
     const saved = await t.action("documents.create", { type: "serviceMap", id: "map", data: { fl: { name: "Florida", towns: [miami, hartford] } } });
     expect(saved.status).toBe(200);
-    expect(saved.body.issues).toEqual([{ path: ["fl", "towns", 1], message: "Must be a town where state is one of \"FL\", and “Hartford” isn't" }]);
+    expect(saved.body.issues).toEqual([{ path: ["fl", "towns", 1], message: "“Hartford” can't go here: only town documents where state is one of \"FL\"" }]);
     const published = await t.action("documents.publish", { type: "serviceMap", id: "map" });
     expect(published.status).toBe(422);
     expect(published.body.data.issues.map((issue: { path: unknown[] }) => issue.path)).toEqual([["fl", "towns", 1]]);
@@ -219,8 +219,8 @@ describe("where", () => {
     expect((await t.action("documents.update", { type: "town", id: miami, data: { name: "Miami", state: "CT", hasPage: false }, publish: true })).status).toBe(200);
     const flagged = await t.action("documents.get", { type: "serviceMap", id: "map" });
     expect(flagged.body.issues).toEqual([
-      { path: ["fl", "towns", 0], message: "Must be a town where state is one of \"FL\", and “Miami” isn't" },
-      { path: ["featured"], message: "Must be a town where hasPage is true, and “Miami” isn't" }
+      { path: ["fl", "towns", 0], message: "“Miami” can't go here: only town documents where state is one of \"FL\"" },
+      { path: ["featured"], message: "“Miami” can't go here: only town documents where hasPage is true" }
     ]);
     // The live map stays as it is; publishing it again is refused until the list is fixed.
     expect((await t.action("documents.update", { type: "serviceMap", id: "map", data: { fl: { name: "Florida 2", towns: [miami] }, featured: miami } })).body.issues).toHaveLength(2);

@@ -1370,7 +1370,7 @@ export class Engine {
       const copy = copies.get(ref.value as string);
       if(!copy || copy.type !== s.to || matches(s.where!, copy.data)) continue;
       const shape = this.config.schemas[s.to!] ? getSchema(this.config, s.to!).shape : undefined;
-      issues.push({ path: ref.path, message: `Must be a ${s.to} where ${describeCondition(s.where!, shape)}, and “${this.titleOf(s.to!, copy.data)}” isn't` });
+      issues.push({ path: ref.path, message: `“${this.titleOf(s.to!, copy.data)}” can't go here: only ${s.to} documents where ${describeCondition(s.where!, shape)}` });
     }
     return issues;
   }
