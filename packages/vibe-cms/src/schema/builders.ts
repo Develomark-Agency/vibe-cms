@@ -10,6 +10,7 @@ import type {
   DateSchema,
   EnumOptions,
   EnumSchema,
+  Exclusive,
   FieldOptions,
   Input,
   LinkOptions,
@@ -79,9 +80,12 @@ export function optional<S extends AnySchema>(inner: S): OptionalSchema<S> {
   return withStandard({ kind: "field", type: "optional", inner });
 }
 
-/** A list of `item`. `min`/`max` count items. */
-export function array<S extends AnySchema, const O extends ArrayOptions<Input<S>> = {}>(item: S, options: O = {} as O): ArraySchema<S> & When<O> {
-  return withStandard<ArraySchema<S>>({ kind: "field", type: "array", item, ...options }) as ArraySchema<S> & When<O>;
+/**
+ * A list of `item`. `min`/`max` count items; `unique` refuses the same item twice; `exclusive` (lists of
+ * references) lets a document be in this field on only one document. See `vibe-cms docs references`.
+ */
+export function array<S extends AnySchema, const O extends ArrayOptions<Input<S>> = {}>(item: S, options: O = {} as O): ArraySchema<S> & When<O> & Exclusive<O> {
+  return withStandard<ArraySchema<S>>({ kind: "field", type: "array", item, ...options }) as ArraySchema<S> & When<O> & Exclusive<O>;
 }
 
 /**
@@ -114,6 +118,7 @@ export function union<const S extends readonly AnySchema[], const O extends Fiel
 /**
  * A reference to a document of type `to` (stores its ID), or to any document when omitted
  * (stores `{ type, id }`). Writes check the target exists; queries expand it with `with`.
+ * `where` limits it to documents with certain values: `v.ref("town", { where: { state: ["FL"] } })`.
  * See `vibe-cms docs references`.
  */
 export function ref<const To extends string | undefined = undefined, const O extends RefOptions = {}>(to?: To, options: O = {} as O): RefSchema<To> & When<O> {

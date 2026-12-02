@@ -4,10 +4,10 @@ import { chooseStripMetadata } from "./upload-metadata.tsx";
 import { CollapsedPath } from "./collapsed-path.tsx";
 import type { DroppedFile } from "./dropped-files.ts";
 import { ChevronRightIcon, ChevronsUpDownIcon, ExternalLinkIcon, FileIcon, FilmIcon, FolderIcon, ImageIcon, LibraryIcon, SearchIcon, UploadIcon, XIcon } from "lucide-react";
-import { useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { useContext, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { contentTypes } from "../../config.ts";
 import type { AnySchema, AssetSchema, RefSchema } from "../../schema/types.ts";
-import type { Issue, Path } from "../../schema/validate.ts";
+import { itemKey, type Issue, type Path } from "../../schema/validate.ts";
 import type { DocumentData, JsonValue } from "../../schema/types.ts";
 import type { Asset, FieldDescriptor } from "../index.ts";
 import type { AssetPickerOptions } from "../../media/index.ts";
@@ -23,7 +23,7 @@ import { cn } from "../lib/utils.ts";
 import { ApiError } from "./client.ts";
 import { Delayed } from "./delayed.tsx";
 import { collectionLabel, documentTitle, humanize, useAdmin } from "./context.tsx";
-import { Field, fieldId } from "./fields.tsx";
+import { Field, fieldId, ListContext } from "./fields.tsx";
 import { Link } from "./router.tsx";
 import { Segmented } from "./segmented.tsx";
 import { StatusDot } from "./status.tsx";
@@ -42,7 +42,7 @@ interface PickerProps {
 
 // --- References ----------------------------------------------------------------
 
-export function RefControl({ schema, value, onChange, path, readOnly, field }: PickerProps) {
+export function RefControl({ schema, value, onChange, path, readOnly, field, doc }: PickerProps) {
   const { config } = useAdmin();
   const s = schema as RefSchema;
   const types = contentTypes(config);
@@ -51,6 +51,13 @@ export function RefControl({ schema, value, onChange, path, readOnly, field }: P
     : (value && typeof value === "object" ? value as { type: string, id: string } : null);
   const [pickType, setPickType] = useState(s.to ?? current?.type ?? types[0]!);
   const type = s.to ?? pickType;
+  // An item of a `unique` list: the picker leaves out what the list's other items already are.
+  const list = useContext(ListContext);
+  const index = path.at(-1);
+  const inList = list && list.path.length === path.length - 1 && list.path.every((key, i) => key === path[i]) ? list : null;
+  const taken = new Set(inList?.schema.unique
+    ? inList.items.filter((_, i) => i !== index).map(item => itemKey(s, item)).filter((key): key is string => key !== undefined)
+    : []);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -71,6 +78,8 @@ export function RefControl({ schema, value, onChange, path, readOnly, field }: P
         selected={current}
         readOnly={readOnly}
         invalid={field.errors.length > 0}
+        source={{ type: doc.type, id: doc.id, field: path.filter(key => typeof key === "string").join("."), target: s.to ? undefined : type }}
+        hidden={id => taken.has(s.to ? id : `${type}/${id}`)}
         onSelect={id => onChange(s.to ? id : { type, id })}
       />
       {current && !readOnly && (
@@ -96,23 +105,36 @@ function useDocumentTitle(type: string | undefined, id: string | undefined) {
   });
 }
 
-function DocumentPicker({ id, type, selected, onSelect, readOnly, invalid }: {
+function DocumentPicker({ id, type, selected, onSelect, readOnly, invalid, source, hidden }: {
   id: string,
   type: string,
   selected: { type: string, id: string } | null,
   onSelect(id: string): void,
   readOnly: boolean,
-  invalid: boolean
+  invalid: boolean,
+  /** The field picked for: the server offers what its `where` allows, and says where `exclusive` items are. */
+  source: { type: string, id: string | null, field: string, target?: string },
+  /** Documents to leave out: ones a `unique` list already has. */
+  hidden(id: string): boolean
 }) {
   const { cms, config, locale } = useAdmin();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const title = useDocumentTitle(selected?.type, selected?.id);
-  const results = useQuery({
-    queryKey: ["documents", type, locale, search],
+  const choices = useQuery({
+    queryKey: ["choices", source.type, source.field, source.id, type, locale, search],
     enabled: open,
-    queryFn: () => cms.documents.list(type, { search, locale, limit: 20 })
+    queryFn: () => cms.actions.documents.choices({
+      type: source.type,
+      field: source.field,
+      ...(source.id ? { id: source.id } : {}),
+      ...(source.target ? { target: source.target } : {}),
+      locale,
+      search,
+      limit: 40
+    })
   });
+  const shown = choices.data?.results.filter(doc => doc.id === selected?.id || !hidden(doc.id)).slice(0, 20);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
@@ -131,9 +153,9 @@ function DocumentPicker({ id, type, selected, onSelect, readOnly, invalid }: {
         <Command shouldFilter={false}>
           <CommandInput placeholder={`Search ${collectionLabel(config, type).toLowerCase()}…`} value={search} onValueChange={setSearch} />
           <CommandList>
-            {results.isLoading ? <Delayed><div className="flex justify-center p-4"><Spinner /></div></Delayed> : <CommandEmpty>Nothing found.</CommandEmpty>}
+            {choices.isLoading ? <Delayed><div className="flex justify-center p-4"><Spinner /></div></Delayed> : <CommandEmpty>Nothing found.</CommandEmpty>}
             <CommandGroup>
-              {results.data?.docs.map(doc => (
+              {shown?.map(doc => (
                 <CommandItem
                   key={doc.id}
                   value={doc.id}
@@ -143,8 +165,9 @@ function DocumentPicker({ id, type, selected, onSelect, readOnly, invalid }: {
                     setOpen(false);
                   }}
                 >
-                  <StatusDot status={(doc.$meta as { status: "draft" } | undefined)?.status} />
-                  <span className="min-w-0 flex-1 truncate">{documentTitle(config, type, doc)}</span>
+                  <StatusDot status={doc.status} />
+                  <span className="min-w-0 flex-1 truncate">{doc.title}</span>
+                  {doc.owner && <span className="max-w-32 shrink-0 truncate text-xs text-muted-foreground">in {doc.owner.title}</span>}
                 </CommandItem>
               ))}
             </CommandGroup>

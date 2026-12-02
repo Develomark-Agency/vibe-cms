@@ -23,12 +23,17 @@ import type {
  */
 export type Condition = { readonly [field: string]: Primitive | readonly Primitive[] };
 
-/** Whether `values` (the object holding the fields a condition names) meets the condition. */
+/**
+ * Whether `values` (the object holding the fields a condition names) meets the condition. A field without a
+ * value is `null`, and also counts as `false`: a switch that was never turned on is off, so `{ hasPage: false }`
+ * matches a document saved before the field existed.
+ */
 export function matches(condition: Condition, values: unknown): boolean {
   const record = typeof values === "object" && values !== null && !Array.isArray(values) ? values as Record<string, unknown> : {};
   return Object.entries(condition).every(([key, expected]) => {
     const actual = record[key] ?? null;
-    return Array.isArray(expected) ? expected.includes(actual as Primitive) : actual === (expected ?? null);
+    const allowed: readonly Primitive[] = Array.isArray(expected) ? expected : [expected ?? null];
+    return allowed.includes(actual as Primitive) || (actual === null && allowed.includes(false));
   });
 }
 
@@ -190,7 +195,7 @@ export function conditionErrors(schema: AnySchema, where: string): string[] {
 }
 
 /** The values a field can hold, when they're few enough to list: booleans, enums and literals. */
-function possibleValues(field: AnySchema): Primitive[] | undefined {
+export function possibleValues(field: AnySchema): Primitive[] | undefined {
   const optional = field.type === "optional";
   const inner = optional ? (field as OptionalSchema).inner : field;
   let values: Primitive[];
