@@ -41,6 +41,7 @@ import { ftsQuery, jsonPath, searchWords, SqlBuilder } from "./sql.ts";
 import { covers, documentUrl, isDynamic, normalizePath, type RedirectSource, type RuleInput } from "../redirects.ts";
 import { isPositionKey, positionBetween, positionsAfter } from "./position.ts";
 import { titleField } from "../title.ts";
+import { branchCopy, copyStatements, dropStatements, LinkIndex, linkIndexVersion, linksIn, LIVE_COPY, type CopyKey } from "./link-index.ts";
 import { ownedByTemplate, ownerOf, type OwnedPath, type PagePath, type PagePaths } from "../page-paths.ts";
 import { toRedirect, type RedirectFilter, type RedirectStore } from "./redirects.ts";
 import type { NoindexPages } from "./noindex.ts";
@@ -363,6 +364,16 @@ export interface LinkSection {
 }
 
 /** A link from another document to this one, as `links.incoming` lists them. */
+/** A link to a document as the index (or a read of the documents) finds it: `path` is JSON, `copy` is the one that has it. */
+interface IncomingHit {
+  id: string,
+  type: string,
+  locale: string,
+  copy: string,
+  path: string,
+  anchor: string | null
+}
+
 export interface IncomingLink {
   /** The document holding the link. */
   from: LinkDocument,
@@ -618,6 +629,21 @@ export class Engine {
   /** `db.batch` wants a non-empty tuple; every caller passes at least one statement. */
   private batch(items: Array<BatchItem<"sqlite">>) {
     return this.orm.batch(items as [BatchItem<"sqlite">, ...Array<BatchItem<"sqlite">>]);
+  }
+
+  /** The link index's upkeep and readiness for this site. */
+  get linkIndex(): LinkIndex {
+    return new LinkIndex(this.state, this.db, this.config, this.state.schemaHash);
+  }
+
+  /** `copyStatements` for this engine's batches: one copy's `vibe_links` rows, after the write that changes it. */
+  private linkCopy(type: string, key: CopyKey, json: string | null, options: { guarded?: boolean } = {}): Array<BatchItem<"sqlite">> {
+    return copyStatements(this.config, linkIndexVersion(this.state.schemaHash), type, key, json, options).map(statement => this.orm.run(statement) as unknown as BatchItem<"sqlite">);
+  }
+
+  /** `dropStatements` for this engine's batches, after deleting a document or a translation with its branches. */
+  private linkDrop(id: string, locale?: string): Array<BatchItem<"sqlite">> {
+    return dropStatements(id, locale).map(statement => this.orm.run(statement) as unknown as BatchItem<"sqlite">);
   }
 
   private async putMeta(key: string, value: string) {
@@ -1252,19 +1278,22 @@ export class Engine {
     const previous = own?.data ?? base.data;
     this.note({ id, locale, fields: changedFields(previous ? JSON.parse(previous) as DocumentData : {}, doc) });
     const ownBranch = and(eq(branches.id, id), eq(branches.locale, locale), eq(branches.owner, this.owner));
+    const unchanged = Boolean(existing?.published && deepEqual(doc, parseCopy(schema, existing.published)));
     await this.batch([
       existing
         ? this.orm.update(documents).set({ schema_hash: this.state.schemaHash, updated_at: now, updated_by: updatedBy })
           .where(and(eq(documents.id, id), eq(documents.locale, locale)))
         : this.orm.insert(documents).values({ id, type: input.type, locale, schema_hash: this.state.schemaHash, created_at: now, updated_at: now, updated_by: updatedBy, position }),
-      existing?.published && deepEqual(doc, parseCopy(schema, existing.published))
+      unchanged
         ? this.orm.delete(branches).where(ownBranch)
         : this.orm.insert(branches)
           .values({ id, locale, owner: this.owner, owner_name: this.ownerName, base_ver: base.ver, base: base.data, data, via: this.activityScope.via, created_at: now, updated_at: now })
           .onConflictDoUpdate({
             target: [branches.id, branches.locale, branches.owner],
             set: { data, owner_name: this.ownerName, via: this.activityScope.via, updated_at: now }
-          })
+          }),
+      ...existing ? [] : this.linkCopy(input.type, { id, locale, owner: null }, null),
+      ...this.linkCopy(input.type, { id, locale, owner: this.owner }, unchanged ? null : data)
     ]);
     this.afterWrite({ type: input.type, id, locale, action, valid: issues.length === 0, doc });
     const ignored = ignoredWrites(schema, previous ? JSON.parse(previous) as DocumentData : {}, doc);
@@ -1558,12 +1587,23 @@ export class Engine {
    */
   private async exclusiveOwners(type: string, key: string, locale: string, except: string | null, items: string[]): Promise<Map<string, { id: string, title: string }>> {
     const owners = new Map<string, { id: string, title: string }>();
-    for(const chunk of chunks([...new Set(items)], MAX_PARAMS - 4)) {
-      const rows = await all<{ item: string, id: string, published: string }>(this.db,
-        `SELECT j.value AS item, o.id, o.published FROM vibe_documents o, json_each(o.published, ${jsonPath([key])}) j
-          WHERE o.type = ? AND o.locale = ? AND o.id != ? AND o.published IS NOT NULL AND j.value IN (${chunk.map(() => "?").join(", ")})
-          ORDER BY o.published_at`,
-        [type, locale, except ?? "", ...chunk]);
+    const indexed = await this.linkIndex.ready(this.scope.ctx);
+    // The list's items are refs at `[key, index]`.
+    const prefix = `${JSON.stringify([key]).slice(0, -1)},`;
+    for(const chunk of chunks([...new Set(items)], MAX_PARAMS - 6)) {
+      const marks = chunk.map(() => "?").join(", ");
+      const rows = indexed
+        ? await all<{ item: string, id: string, published: string }>(this.db,
+          `SELECT l.to_id AS item, o.id, o.published FROM vibe_links l JOIN vibe_documents o ON o.id = l.from_id AND o.locale = l.from_locale
+            WHERE l.to_id IN (${marks}) AND l.kind = 'ref' AND l.copy = '${LIVE_COPY}' AND l.from_type = ? AND l.from_locale = ? AND l.from_id != ?
+              AND substr(l.path, 1, ?) = ? AND o.published IS NOT NULL
+            ORDER BY o.published_at`,
+          [...chunk, type, locale, except ?? "", prefix.length, prefix])
+        : await all<{ item: string, id: string, published: string }>(this.db,
+          `SELECT j.value AS item, o.id, o.published FROM vibe_documents o, json_each(o.published, ${jsonPath([key])}) j
+            WHERE o.type = ? AND o.locale = ? AND o.id != ? AND o.published IS NOT NULL AND j.value IN (${marks})
+            ORDER BY o.published_at`,
+          [type, locale, except ?? "", ...chunk]);
       for(const row of rows) {
         if(!owners.has(row.item)) owners.set(row.item, { id: row.id, title: this.titleOf(type, JSON.parse(row.published) as DocumentData) });
       }
@@ -1683,14 +1723,20 @@ export class Engine {
         .set({ published: data, published_ver: ver, published_at: now, updated_at: now, updated_by: session?.sub ?? null })
         .where(and(eq(documents.id, id), eq(documents.locale, locale))),
       ...guards,
+      // Guarded: a document deleted since it was read gets no rows back.
+      ...this.linkCopy(type, { id, locale, owner: null }, data, { guarded: true }),
       // Each published branch keeps what was left out, now on top of the new version. One saved since
-      // it was read is left as it is; its changes show against the new version.
-      ...chosen.map(b => {
+      // it was read is left as it is; its changes show against the new version, and its links stay as they are.
+      ...chosen.flatMap(b => {
         const next = rebase(doc, result.pending.get(b.owner)!, parseCopy(schema, b.data));
+        const json = next === null ? null : JSON.stringify(next);
         const where = and(eq(branches.id, id), eq(branches.locale, locale), eq(branches.owner, b.owner), eq(branches.updated_at, b.updated_at));
-        return next === null
-          ? this.orm.delete(branches).where(where)
-          : this.orm.update(branches).set({ data: JSON.stringify(next), base: data, base_ver: ver }).where(where);
+        return [
+          json === null
+            ? this.orm.delete(branches).where(where)
+            : this.orm.update(branches).set({ data: json, base: data, base_ver: ver }).where(where),
+          ...this.linkCopy(type, { id, locale, owner: b.owner }, json, { guarded: true })
+        ];
       }),
       this.orm.delete(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale), eq(schedules.action, "publish")))
     ]).catch(async (error: unknown) => {
@@ -1851,7 +1897,10 @@ export class Engine {
     if(row.published === null && open.length === 1) {
       throw new HttpError(409, "This document has never been published, so discarding these changes would leave nothing. Delete the document instead.");
     }
-    await this.orm.delete(branches).where(and(eq(branches.id, id), eq(branches.locale, locale), eq(branches.owner, owner)));
+    await this.batch([
+      this.orm.delete(branches).where(and(eq(branches.id, id), eq(branches.locale, locale), eq(branches.owner, owner))),
+      ...this.linkCopy(type, { id, locale, owner }, null)
+    ]);
     this.note({ locale, owner });
     return this.getDocument(type, id, locale);
   }
@@ -1864,18 +1913,27 @@ export class Engine {
     const schema = getSchema(this.config, type);
     const checked = check(schema, parseCopy(schema, row.published), open.map(b => toBranch(schema, b)));
     const done = open.filter(b => checked.get(b.owner)!.every(c => c.status === "live"));
-    if(done.length) await this.orm.delete(branches).where(and(eq(branches.id, id), eq(branches.locale, locale), inArray(branches.owner, done.map(b => b.owner))));
+    if(done.length) {
+      await this.batch([
+        this.orm.delete(branches).where(and(eq(branches.id, id), eq(branches.locale, locale), inArray(branches.owner, done.map(b => b.owner)))),
+        ...done.flatMap(b => this.linkCopy(type, { id, locale, owner: b.owner }, null))
+      ]);
+    }
   }
 
   /**
    * Unpublishing leaves nothing to edit when no one has a branch, so the live copy becomes `owner`'s,
    * started from nothing: publishing it again brings it all back.
    */
-  private keepCopyStatement(id: string, locale: string, row: DocumentRow, open: BranchRow[], owner: string, name: string | null) {
-    if(open.length || row.published === null) return null;
+  private keepCopyStatements(id: string, locale: string, row: DocumentRow, open: BranchRow[], owner: string, name: string | null): Array<BatchItem<"sqlite">> {
+    if(open.length || row.published === null) return [];
     const now = Date.now();
-    return this.orm.insert(branches).values({ id, locale, owner, owner_name: name, base_ver: null, base: null, data: row.published, via: this.activityScope.via, created_at: now, updated_at: now })
-      .onConflictDoNothing();
+    return [
+      this.orm.insert(branches).values({ id, locale, owner, owner_name: name, base_ver: null, base: null, data: row.published, via: this.activityScope.via, created_at: now, updated_at: now })
+        .onConflictDoNothing(),
+      // Someone may have started a branch since: its links are its own.
+      ...this.linkCopy(row.type, { id, locale, owner }, row.published, { guarded: true })
+    ];
   }
 
   private async appendVersion(id: string, locale: string, data: string, session: Session | null): Promise<number> {
@@ -1894,11 +1952,12 @@ export class Engine {
     this.writer({ action: "publish", type, locale });
     const row = await this.getRow(id, locale);
     if(!row || row.type !== type) throw new HttpError(404, "Document not found");
-    const keep = this.keepCopyStatement(id, locale, row, await this.branchRows(id, locale), this.owner, this.ownerName);
+    const keep = this.keepCopyStatements(id, locale, row, await this.branchRows(id, locale), this.owner, this.ownerName);
     await this.batch([
-      ...(keep ? [keep] : []),
+      ...keep,
       this.orm.update(documents).set({ published: null, published_ver: null, published_at: null })
         .where(and(eq(documents.id, id), eq(documents.locale, locale))),
+      ...this.linkCopy(type, { id, locale, owner: null }, null),
       this.orm.delete(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale), eq(schedules.action, "unpublish")))
     ]);
     this.afterWrite({ type, id, locale, action: "unpublish", valid: false, doc: null });
@@ -1906,11 +1965,25 @@ export class Engine {
     return this.getDocument(type, id, locale);
   }
 
-  /** Documents whose live copy or any branch mentions this ID. */
-  async incomingReferences(id: string) {
+  /** Documents whose live copy or any branch references or links to this one (up to `limit`, 100 by default), in any language. */
+  async incomingReferences(id: string, limit = 100): Promise<Array<{ id: string, type: string, locale: string }>> {
+    return this.pointingAt(id, "document", limit);
+  }
+
+  /**
+   * Documents (each language apart) whose live copy or any branch points at a document or a file: from the link
+   * index, or while it's being built, from reading every document that mentions the ID.
+   */
+  private async pointingAt(id: string, target: "document" | "asset", limit: number): Promise<Array<{ id: string, type: string, locale: string }>> {
+    if(await this.linkIndex.ready(this.scope.ctx)) {
+      return all(this.db,
+        `SELECT DISTINCT from_id AS id, from_type AS type, from_locale AS locale FROM vibe_links
+          WHERE to_id = ? AND kind ${target === "asset" ? "=" : "!="} 'asset' AND from_id != ? ORDER BY from_type, from_id, from_locale LIMIT ?`,
+        [id, id, limit]);
+    }
     return this.orm.select({ id: documents.id, type: documents.type, locale: documents.locale }).from(documents)
       .where(and(ne(documents.id, id), mentions(id)))
-      .limit(20);
+      .limit(limit);
   }
 
   /** Moves the document (or one translation) to the trash. Its history stays until the trash is purged. */
@@ -1929,7 +2002,8 @@ export class Engine {
         trash.statement,
         this.orm.delete(documents).where(and(eq(documents.id, id), eq(documents.locale, locale))),
         this.orm.delete(branches).where(and(eq(branches.id, id), eq(branches.locale, locale))),
-        this.orm.delete(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale)))
+        this.orm.delete(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale))),
+        ...this.linkDrop(id, locale)
       ]);
       this.afterWrite({ type, id, locale, action: "delete", valid: false, doc: null });
       if(this.isPages(type)) await this.resumePausedRedirects(id);
@@ -1949,7 +2023,8 @@ export class Engine {
       trash.statement,
       this.orm.delete(documents).where(eq(documents.id, id)),
       this.orm.delete(branches).where(eq(branches.id, id)),
-      this.orm.delete(schedules).where(eq(schedules.id, id))
+      this.orm.delete(schedules).where(eq(schedules.id, id)),
+      ...this.linkDrop(id)
     ]);
     this.afterWrite({ type, id, locale: "*", action: "delete", valid: false, doc: null });
     if(this.isPages(type)) await this.resumePausedRedirects(id);
@@ -2171,7 +2246,11 @@ export class Engine {
         this.orm.delete(schedules).where(inArray(schedules.id, ids))
       ]),
       this.orm.delete(trash).where(and(eq(trash.kind, "document"), inArray(trash.type, names))),
-      this.orm.delete(documents).where(inArray(documents.type, names))
+      this.orm.run(sql`DELETE FROM vibe_links WHERE from_id IN (SELECT id FROM vibe_documents WHERE ${inArray(documents.type, names)})`) as unknown as BatchItem<"sqlite">,
+      this.orm.delete(documents).where(inArray(documents.type, names)),
+      // The deletes marked their copies for the link index; with their rows gone, there's nothing left to refresh.
+      this.orm.run(sql`DELETE FROM vibe_link_stale WHERE NOT EXISTS (SELECT 1 FROM vibe_documents d WHERE d.id = vibe_link_stale.id AND d.locale = vibe_link_stale.locale)
+        AND NOT EXISTS (SELECT 1 FROM vibe_links l WHERE l.from_id = vibe_link_stale.id AND l.from_locale = vibe_link_stale.locale AND l.copy = vibe_link_stale.copy)`) as unknown as BatchItem<"sqlite">
     ]);
     this.note({ types: names });
     return { types, purged: true };
@@ -2201,6 +2280,8 @@ export class Engine {
         const wasLive = (await this.getRow(item.id, item.locale))?.published ?? null;
         const schema = this.config.schemas[item.type] ? getSchema(this.config, item.type) : null;
         const guards = schema ? this.exclusiveGuards(schema, item.id, item.locale) : [];
+        const version = (await this.orm.select({ data: versions.data }).from(versions)
+          .where(and(eq(versions.id, item.id), eq(versions.locale, item.locale), eq(versions.ver, item.ver))).limit(1))[0];
         const published = await this.batch([
           this.orm.update(documents).set({
             published: sql`(SELECT ${versions.data} FROM ${versions} WHERE ${versions.id} = ${item.id} AND ${versions.locale} = ${item.locale} AND ${versions.ver} = ${item.ver})`,
@@ -2208,6 +2289,7 @@ export class Engine {
             published_at: now
           }).where(and(eq(documents.id, item.id), eq(documents.locale, item.locale))),
           ...guards,
+          ...this.linkCopy(item.type, { id: item.id, locale: item.locale, owner: null }, version?.data ?? null, { guarded: true }),
           this.orm.delete(schedules).where(and(eq(schedules.id, item.id), eq(schedules.locale, item.locale), eq(schedules.action, "publish")))
         ]).then(() => true, async (error: unknown) => {
           if(!guards.length || !schema) throw error;
@@ -2231,11 +2313,12 @@ export class Engine {
         await this.recordActivity({ action: "documents.publish", ok: true, targetType: item.type, targetId: item.id, locale: item.locale, targetLabel: this.titleOf(item.type, row?.published ? JSON.parse(row.published) as DocumentData : null), summary: { ver: item.ver, scheduled: item.run_at, ...(redirected ? { redirect: redirected } : {}) } }, { via: "cron", system: "cron", onBehalfOf: item.created_by });
       } else if(item.action === "unpublish") {
         const row = await this.getRow(item.id, item.locale);
-        const keep = row && this.keepCopyStatement(item.id, item.locale, row, await this.branchRows(item.id, item.locale), item.created_by, null);
+        const keep = row ? this.keepCopyStatements(item.id, item.locale, row, await this.branchRows(item.id, item.locale), item.created_by, null) : [];
         await this.batch([
-          ...(keep ? [keep] : []),
+          ...keep,
           this.orm.update(documents).set({ published: null, published_ver: null, published_at: null })
             .where(and(eq(documents.id, item.id), eq(documents.locale, item.locale))),
+          ...this.linkCopy(item.type, { id: item.id, locale: item.locale, owner: null }, null),
           this.orm.delete(schedules).where(and(eq(schedules.id, item.id), eq(schedules.locale, item.locale), eq(schedules.action, "unpublish")))
         ]);
         this.afterWrite({ type: item.type, id: item.id, locale: item.locale, action: "unpublish", valid: false, doc: null });
@@ -2758,8 +2841,7 @@ export class Engine {
     require(this.state, this.scope.session, { action: "read", scope: "media" });
     const row = await this.assetRow(id);
     if(!row) throw new HttpError(404, "Asset not found");
-    const usage = await this.orm.select({ id: documents.id, type: documents.type, locale: documents.locale }).from(documents)
-      .where(mentions(id)).limit(50);
+    const usage = await this.pointingAt(id, "asset", 50);
     return { ...this.toAsset(row), usage };
   }
 
@@ -2857,9 +2939,8 @@ export class Engine {
     const session = this.writer({ action: "delete", scope: "media" });
     const row = await this.assetRow(id);
     if(!row) throw new HttpError(404, "Asset not found");
-    const used = (await this.orm.select({ id: documents.id }).from(documents)
-      .where(mentions(id)).limit(1))[0];
-    if(used) throw new HttpError(409, "This file is used by a document");
+    const used = await this.pointingAt(id, "asset", 1);
+    if(used.length) throw new HttpError(409, "This file is used by a document");
     if((await this.storedSite()).icon === id) throw new HttpError(409, "This file is the site's icon");
     // The R2 object stays until the trash is purged, so restoring brings back the same URL.
     const trash = this.trashStatement({ kind: "asset", type: null, itemId: id, locale: null, label: this.noteLabel(row.filename), payload: row, session });
@@ -3030,6 +3111,10 @@ export class Engine {
         position
       })),
       ...docs.flatMap(d => trashedBranches(d).map(b => this.orm.insert(branches).values(b).onConflictDoNothing())),
+      ...docs.flatMap(d => [
+        ...this.linkCopy(type, { id: d.id, locale: d.locale, owner: null }, d.published),
+        ...trashedBranches(d).flatMap(b => this.linkCopy(type, { id: d.id, locale: d.locale, owner: b.owner }, b.data, { guarded: true }))
+      ]),
       ...guards,
       this.orm.delete(trash).where(eq(trash.id, id))
     ]).catch(async (error: unknown) => {
@@ -3516,47 +3601,120 @@ export class Engine {
 
   /**
    * Links from other documents to this one, in their live copies and anyone's unpublished changes: what
-   * breaks when it's deleted, and with `anchor`, when the section it names is renamed or removed.
+   * breaks when it's deleted, and with `anchor`, when the section it names is renamed or removed. Only links
+   * read in this language: from documents in `locale`, and from default-language documents that have no
+   * translation into it (which is what visitors to `locale` see). `anchored` lists only links to a section;
+   * `limit` (500 by default, at most 1000) caps the list, and `more` says whether it did.
    */
-  async incomingLinks(input: { type: string, id: string, locale?: string }): Promise<{ links: IncomingLink[] }> {
+  async incomingLinks(input: { type: string, id: string, locale?: string, anchored?: boolean, limit?: number }): Promise<{ links: IncomingLink[], more: boolean }> {
     require(this.state, this.scope.session, { action: "read", type: input.type });
     const locale = this.locale(input.locale);
-    const rows = await all<{ id: string, type: string, published: string | null }>(this.db,
-      `SELECT d.id, d.type, d.published FROM vibe_documents d WHERE d.id != ? AND (instr(d.published, ?) > 0
-        OR EXISTS (SELECT 1 FROM vibe_branches b WHERE b.id = d.id AND b.locale = d.locale AND instr(b.data, ?) > 0)) LIMIT 200`,
-      [input.id, `"${input.id}"`, `"${input.id}"`]);
-    if(!rows.length) return { links: [] };
-    const branchRows = await all<{ id: string, data: string }>(this.db,
-      `SELECT id, data FROM vibe_branches WHERE id IN (${rows.map(() => "?").slice(0, MAX_PARAMS).join(", ")})`,
-      rows.slice(0, MAX_PARAMS).map(row => row.id));
-    type Found = { type: string, id: string, path: Array<string | number>, field: string, anchor?: string, live: boolean };
-    const found = new Map<string, Found>();
-    const collect = (type: string, id: string, data: string | null, live: boolean) => {
-      if(!data || !(type in this.config.schemas)) return;
-      const schema = getSchema(this.config, type);
-      for(const ref of findReferences(schema, parseCopy(schema, data))) {
-        const target = ref.kind === "link" ? ref.value as LinkTarget : undefined;
-        if(!target || target.id !== input.id || target.type !== input.type) continue;
-        const path = ref.path.slice(0, -1);
-        const key = `${type}/${id}/${path.join(".")}#${ref.anchor ?? ""}`;
-        const known = found.get(key);
-        if(known) known.live ||= live;
-        else found.set(key, { type, id, path, field: labelAt(schema, parseCopy(schema, data), path), ...(ref.anchor ? { anchor: ref.anchor } : {}), live });
-      }
-    };
-    for(const row of rows) {
-      collect(row.type, row.id, row.published, true);
-      for(const branch of branchRows.filter(b => b.id === row.id)) collect(row.type, row.id, branch.data, false);
+    const limit = Math.min(Math.max(input.limit ?? 500, 1), 1000);
+    const hits = await this.incomingHits({ type: input.type, id: input.id }, locale, { anchored: input.anchored, limit: limit + 1 });
+    return { links: await this.describeHits(hits.slice(0, limit), locale), more: hits.length > limit };
+  }
+
+  /**
+   * The links (link fields and rich text links) to `target` read in `locale`, once per document, field and
+   * section, with the copy that has it (live when the live copy does). From the link index, or while it's
+   * being built, from reading every document that mentions the ID.
+   */
+  private async incomingHits(target: LinkTarget, locale: string, options: { anchored?: boolean, anchors?: string[], limit: number }): Promise<IncomingHit[]> {
+    // Default-language documents count where they have no translation: that's the copy visitors here read. And
+    // the default-language copy of the target is what a link in any language reads where it has no translation there.
+    const fallback = locale === this.defaultLocale;
+    function inLocale(id: string, column: string) {
+      return `(${column} = ? OR (${column} = ? AND NOT EXISTS (SELECT 1 FROM vibe_documents x WHERE x.id = ${id} AND x.locale = ?))
+        OR (? AND NOT EXISTS (SELECT 1 FROM vibe_documents t WHERE t.id = ? AND t.locale = ${column})))`;
     }
-    const list = [...found.values()];
-    const sources = [...new Map(list.map(link => [targetKey(link), { type: link.type, id: link.id }])).values()];
-    const described = new Map((await this.describeLinks(sources, locale)).filter((doc): doc is LinkDocument => doc !== null).map(doc => [targetKey(doc), doc]));
-    return {
-      links: list.flatMap(link => {
-        const from = described.get(targetKey(link));
-        return from ? [{ from, path: link.path, field: link.field, ...(link.anchor ? { anchor: link.anchor } : {}), live: link.live }] : [];
-      })
-    };
+    const localeParams = [locale, this.defaultLocale, locale, fallback ? 1 : 0, target.id];
+    if(await this.linkIndex.ready(this.scope.ctx)) {
+      const anchors = options.anchors ? ` AND l.anchor IN (${options.anchors.map(() => "?").join(", ") || "NULL"})` : options.anchored ? " AND l.anchor IS NOT NULL" : "";
+      return all<IncomingHit>(this.db,
+        `SELECT l.from_id AS id, l.from_type AS type, l.from_locale AS locale, max(l.copy) AS copy, l.path, l.anchor FROM vibe_links l
+          WHERE l.to_id = ? AND l.to_type = ? AND l.kind IN ('link', 'richtext') AND l.from_id != ?
+            AND ${inLocale("l.from_id", "l.from_locale")}${anchors}
+          GROUP BY l.from_id, l.from_type, l.from_locale, l.path, l.anchor
+          ORDER BY l.from_type, l.from_id, l.path, l.anchor LIMIT ?`,
+        [target.id, target.type, target.id, ...localeParams, ...options.anchors ?? [], options.limit]);
+    }
+    // The index is being built: read the documents that mention the ID, as before it existed.
+    const needle = `"${target.id}"`;
+    const rows = await all<{ id: string, type: string, locale: string, published: string | null }>(this.db,
+      `SELECT d.id, d.type, d.locale, d.published FROM vibe_documents d WHERE d.id != ? AND ${inLocale("d.id", "d.locale")}
+        AND (instr(d.published, ?) > 0 OR EXISTS (SELECT 1 FROM vibe_branches b WHERE b.id = d.id AND b.locale = d.locale AND instr(b.data, ?) > 0))`,
+      [target.id, ...localeParams, needle, needle]);
+    const copies = rows.map(row => ({ ...row, copy: LIVE_COPY, json: row.published }));
+    for(const chunk of chunks(rows, Math.floor(MAX_PARAMS / 2))) {
+      const branchRows = await all<{ id: string, locale: string, owner: string, data: string }>(this.db,
+        `SELECT id, locale, owner, data FROM vibe_branches WHERE ${chunk.map(() => "(id = ? AND locale = ?)").join(" OR ")}`,
+        chunk.flatMap(row => [row.id, row.locale]));
+      for(const branch of branchRows) {
+        const row = chunk.find(r => r.id === branch.id && r.locale === branch.locale)!;
+        copies.push({ ...row, copy: branchCopy(branch.owner), json: branch.data });
+      }
+    }
+    const found = new Map<string, IncomingHit>();
+    for(const copy of copies) {
+      for(const link of linksIn(this.config, copy.type, copy.json)) {
+        if((link.kind !== "link" && link.kind !== "richtext") || link.to_id !== target.id || link.to_type !== target.type) continue;
+        if(options.anchors ? !link.anchor || !options.anchors.includes(link.anchor) : options.anchored && !link.anchor) continue;
+        const key = JSON.stringify([copy.type, copy.id, copy.locale, link.path, link.anchor]);
+        const known = found.get(key);
+        if(!known || copy.copy > known.copy) found.set(key, { id: copy.id, type: copy.type, locale: copy.locale, copy: copy.copy, path: link.path, anchor: link.anchor });
+      }
+    }
+    function order(hit: IncomingHit) {
+      return JSON.stringify([hit.type, hit.id, hit.path, hit.anchor ?? ""]);
+    }
+    return [...found.values()].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)).slice(0, options.limit);
+  }
+
+  /** Hits as `incomingLinks` lists them: the document each is in, as the link picker shows it, and the field's label. */
+  private async describeHits(hits: IncomingHit[], locale: string): Promise<IncomingLink[]> {
+    const list = await this.labelHits(hits);
+    // Each document as visitors to `locale` read it; one only in another language (linking to this page's
+    // default-language copy), in its own.
+    const readIn = (link: { locale: string }) => (link.locale === this.defaultLocale ? locale : link.locale);
+    const described = new Map<string, LinkDocument>();
+    for(const language of new Set(list.map(readIn))) {
+      const sources = [...new Map(list.filter(link => readIn(link) === language).map(link => [targetKey(link), { type: link.type, id: link.id }])).values()];
+      for(const doc of await this.describeLinks(sources, language)) {
+        if(doc) described.set(`${language}\u0000${targetKey(doc)}`, doc);
+      }
+    }
+    return list.flatMap(link => {
+      const from = described.get(`${readIn(link)}\u0000${targetKey(link)}`);
+      return from ? [{ from, path: link.path, field: link.field, ...(link.anchor ? { anchor: link.anchor } : {}), live: link.live }] : [];
+    });
+  }
+
+  /** Each hit with its field's label, read from the copy that has it. */
+  private async labelHits(hits: IncomingHit[]): Promise<Array<{ type: string, id: string, locale: string, path: Array<string | number>, field: string, anchor?: string, live: boolean }>> {
+    const pairs = [...new Map(hits.map(hit => [`${hit.id}\u0000${hit.locale}`, hit])).values()];
+    const copies = new Map<string, string | null>();
+    for(const chunk of chunks(pairs, Math.floor(MAX_PARAMS / 2))) {
+      const where = chunk.map(() => "(id = ? AND locale = ?)").join(" OR ");
+      const params = chunk.flatMap(hit => [hit.id, hit.locale]);
+      const rows = await all<{ id: string, locale: string, copy: string, data: string | null }>(this.db,
+        `SELECT id, locale, '${LIVE_COPY}' AS copy, published AS data FROM vibe_documents WHERE ${where}
+          UNION ALL SELECT id, locale, 'branch:' || owner, data FROM vibe_branches WHERE ${where}`,
+        [...params, ...params]);
+      for(const row of rows) copies.set(`${row.id}\u0000${row.locale}\u0000${row.copy}`, row.data);
+    }
+    const parsed = new Map<string, DocumentData | null>();
+    return hits.map(hit => {
+      const path = JSON.parse(hit.path) as Array<string | number>;
+      const key = `${hit.id}\u0000${hit.locale}\u0000${hit.copy}`;
+      let field = path.join(".");
+      if(hit.type in this.config.schemas) {
+        const schema = getSchema(this.config, hit.type);
+        if(!parsed.has(key)) parsed.set(key, parseCopy(schema, copies.get(key) ?? null));
+        const data = parsed.get(key);
+        if(data) field = labelAt(schema, data, path);
+      }
+      return { type: hit.type, id: hit.id, locale: hit.locale, path, field, ...(hit.anchor ? { anchor: hit.anchor } : {}), live: hit.copy === LIVE_COPY };
+    });
   }
 
   /**
@@ -3568,8 +3726,7 @@ export class Engine {
     const remaining = sectionIds(schema, next);
     const gone = [...sectionIds(schema, live)].filter(section => !remaining.has(section));
     if(!gone.length) return [];
-    const { links } = await this.incomingLinks({ type, id, locale });
-    const broken = links.filter(link => link.anchor && gone.includes(link.anchor));
+    const broken = await this.describeHits(await this.incomingHits({ type, id }, locale, { anchors: gone, limit: 1000 }), locale);
     const byAnchor = new Map<string, IncomingLink[]>();
     for(const link of broken) byAnchor.set(link.anchor!, [...byAnchor.get(link.anchor!) ?? [], link]);
     return [...byAnchor].map(([anchor, list]) => {

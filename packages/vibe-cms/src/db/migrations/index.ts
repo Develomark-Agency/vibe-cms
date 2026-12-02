@@ -93,5 +93,14 @@ export const migrations: Migration[] = [
       "ALTER TABLE `vibe_documents` ADD `position` text;",
       "CREATE INDEX IF NOT EXISTS `vibe_documents_position` ON `vibe_documents` (`type`,`position`);"
     ]
+  },
+  {
+    tag: "0009_true_firedrake",
+    statements: [
+      "CREATE TABLE IF NOT EXISTS `vibe_link_stale` (\n\t`id` text NOT NULL,\n\t`locale` text NOT NULL,\n\t`copy` text NOT NULL,\n\t`seq` integer NOT NULL,\n\tPRIMARY KEY(`id`, `locale`, `copy`)\n);",
+      "CREATE TABLE IF NOT EXISTS `vibe_links` (\n\t`from_id` text NOT NULL,\n\t`from_locale` text NOT NULL,\n\t`copy` text NOT NULL,\n\t`from_type` text NOT NULL,\n\t`path` text NOT NULL,\n\t`kind` text NOT NULL,\n\t`to_type` text,\n\t`to_id` text NOT NULL,\n\t`anchor` text\n);",
+      "CREATE INDEX IF NOT EXISTS `vibe_links_to` ON `vibe_links` (`to_id`,`kind`,`from_locale`);",
+      "CREATE INDEX IF NOT EXISTS `vibe_links_from` ON `vibe_links` (`from_id`,`from_locale`,`copy`);"
+    ]
   }
 ];

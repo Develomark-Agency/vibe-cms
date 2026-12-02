@@ -51,7 +51,7 @@ For a link a page renders as `<a href>` (a button, a menu item), use `v.link()` 
 
 - `defineConfig` type-checks targets: `v.ref("autor")` is an error naming the unknown type.
 - Every write checks that referenced documents exist (`"Referenced document does not exist"`) and are of the right type.
-- Deleting a referenced document fails with `CONFLICT`; its `data.references` lists who points at it. Remove the references first, or pass `force: true` to `documents.delete` and leave them dangling (they expand to `null`).
+- Deleting a referenced document fails with `CONFLICT`; its `data.references` lists who points at it (`documents.references` too), from any language, live copy or unpublished changes. The engine keeps an index of what each document points at, updated with every save, so this stays quick on big sites. Remove the references first, or pass `force: true` to `documents.delete` and leave them dangling (they expand to `null`).
 - References point at a document, not a locale: queries resolve them in the query's locale.
 
 ## Rules for lists

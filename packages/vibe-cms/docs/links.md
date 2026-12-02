@@ -116,7 +116,7 @@ href: v.link({ external: true, fromText: true })
 ```
 
 - **Reads turn the text into a link.** A path that a document lives at (`/contact`, `/services/packing#pricing`, or a full URL on the site's own host) becomes a link to that document, as `cms.linkFor` would give; anything else becomes `{ href }`. Queries, `findPage`, `<Blocks>`, the editor and agents all see links, so published pages render without anyone re-saving them.
-- **Saving stores the link.** The editor shows the text as the link picker would have chosen it (a document chip, or the URL), and the next save stores that link, which then follows the page when its address changes. Until then a path is matched again on each read.
+- **Saving stores the link.** The editor shows the text as the link picker would have chosen it (a document chip, or the URL), and the next save stores that link, which then follows the page when its address changes. Until then a path is matched again on each read, and it doesn't count as a link to the document: it isn't in `links.incoming`, doesn't stop the document being deleted, and isn't warned about when a section is renamed.
 - **Unsafe text gets no address.** Text that isn't a URL a link field accepts (`javascript:…`, `example.com`) reads as `{ href: null }`, and the editor asks for a valid link before the next save.
 - **Writes may still send text**, read as a URL. Store `{ to }` for pages: `links.match` turns a path into one.
 
@@ -124,7 +124,7 @@ The built-in blocks' buttons (Hero, Call to action) use it: their `href` was tex
 
 ## Agents and the API
 
-`schema.get` describes link fields as JSON Schema. `links.match` (`links_match` for agents) is `linkFor` as an action: it answers with the `link` to store and the `document` it points at. `links.search` finds documents to link to, with their addresses, and `links.describe` gives the title, address and status of linked documents; with `sections: true`, also each one's `sections` (`id`, block `label` and `title`, whether the ID is the block's `default`, whether the `live` page has it), the IDs a link's `anchor` can use. `links.incoming` lists the links in other documents that point at one, with the section each jumps to: check it before renaming or removing a section. Publishing a page that drops a section other documents link to answers with `warnings` naming those links (and so does `dryRun`).
+`schema.get` describes link fields as JSON Schema. `links.match` (`links_match` for agents) is `linkFor` as an action: it answers with the `link` to store and the `document` it points at. `links.search` finds documents to link to, with their addresses, and `links.describe` gives the title, address and status of linked documents; with `sections: true`, also each one's `sections` (`id`, block `label` and `title`, whether the ID is the block's `default`, whether the `live` page has it), the IDs a link's `anchor` can use. `links.incoming` lists the links in other documents that point at one (link fields and rich text links), with the section each jumps to, read in one language: documents in it, default-language documents not translated into it, and for the default language, documents in other languages when the page isn't translated into theirs. Check it before renaming or removing a section; `anchored: true` lists only links to a section. Publishing a page that drops a section other documents link to answers with `warnings` naming those links (and so does `dryRun`).
 
 ## Link or reference?
 
