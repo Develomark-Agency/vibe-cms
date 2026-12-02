@@ -365,3 +365,47 @@ describe("permission", () => {
     expect(beyondReach({ manageRedirects: true }, [roles.redirector as never], { types: [], locales: [] })).toEqual([]);
   });
 });
+
+describe("page paths", () => {
+  async function page(title: string, path: string, publish = true) {
+    return (await t.api("/api/documents/page", { method: "POST", json: { data: { title, path, blocks: [] }, publish } })).body.id as string;
+  }
+
+  test("lists live pages, paths only drafts use, other collections' addresses and redirect sources", async () => {
+    const about = await page("About", "/about");
+    await page("Draft", "/draft", false);
+    const current = (await t.api(`/api/documents/page/${about}`)).body;
+    await t.api(`/api/documents/page/${about}`, { method: "PUT", json: { data: { ...current.draft, path: "/team" }, baseUpdatedAt: current.updatedAt } });
+    await add("/gone", "/about");
+    await add("/old/*", "/new/*");
+    const { status, body } = await t.api("/api/actions/pages.paths", { method: "POST", json: {} });
+    expect(status).toBe(200);
+    expect(body.pages.map((p: any) => [p.path, p.title, p.live]).sort()).toEqual([["/about", "About", true], ["/draft", "Draft", false], ["/team", "About", false]]);
+    expect(body.owned).toEqual([{ prefix: "/blog", exact: false, type: "post" }]);
+    expect(body.redirects).toEqual(["/gone"]);
+  });
+
+  test("publishing a page where a redirect starts replaces the redirect", async () => {
+    await add("/promo", "/elsewhere");
+    expect((await t.visit("/promo")).status).toBe(301);
+    await page("Promo", "/promo");
+    expect((await t.visit("/promo")).status).toBe(200);
+    expect((await t.api("/api/redirects")).body.total).toBe(0);
+  });
+
+  test("other collections' pages leave redirects alone", async () => {
+    await add("/blog/kept", "/elsewhere");
+    await t.api("/api/documents/post", { method: "POST", json: { data: { title: "Hi", slug: "kept" }, publish: true } });
+    expect((await t.visit("/blog/kept")).status).toBe(301);
+  });
+});
+
+describe("page addresses other collections use", () => {
+  test("a page under another collection's prefix can't be published", async () => {
+    const made = await t.api("/api/documents/page", { method: "POST", json: { data: { title: "Sneaky", path: "/blog/sneaky", blocks: [] }, publish: true } });
+    expect(made.status).toBe(422);
+    expect(JSON.stringify(made.body)).toContain("Addresses under /blog are taken by post documents");
+    const index = await t.api("/api/documents/page", { method: "POST", json: { data: { title: "Blog", path: "/blog", blocks: [] }, publish: true } });
+    expect(index.status).toBe(201);
+  });
+});

@@ -39,6 +39,8 @@ collections: {
 
 Without one of these, nothing is suggested for that content type.
 
+Publishing a page (in the pages collection) at an address an exact redirect starts at replaces that redirect, which would otherwise send the page's visitors away. The editor's Path field warns about it while you type. Other collections' documents leave redirects as they are.
+
 From code, `documents.publish` and `documents.schedule` take `redirect: true`, `documents.delete` takes `redirectTo` to add the redirect in the same call, and `redirects.create` takes `deletedDocument` to tie a redirect to a page that was just deleted. `redirects.suggest` says what publishing would offer and where a page lives now. `redirects.suggest` says what publishing would offer.
 
 ## How they're served

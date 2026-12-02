@@ -32,7 +32,9 @@ import { serveTransformed, type ImageHealth } from "./images.ts";
 import { hasMetadataSupport, stripMetadata } from "../media/metadata.ts";
 import type { HookArgs, PluginHost } from "./plugins.ts";
 import { ftsQuery, jsonPath, searchWords, SqlBuilder } from "./sql.ts";
-import { covers, documentUrl, type RedirectSource, type RuleInput } from "../redirects.ts";
+import { covers, documentUrl, isDynamic, type RedirectSource, type RuleInput } from "../redirects.ts";
+import { titleField } from "../title.ts";
+import { ownedByTemplate, ownerOf, type OwnedPath, type PagePath, type PagePaths } from "../page-paths.ts";
 import { toRedirect, type RedirectFilter, type RedirectStore } from "./redirects.ts";
 import type { NoindexPages } from "./noindex.ts";
 import {
@@ -1086,7 +1088,8 @@ export class Engine {
       ...result.issues,
       ...after.check(result.value),
       ...await this.checkReferences(schema, result.value),
-      ...await this.checkUnique(schema, type, id, locale, result.value)
+      ...await this.checkUnique(schema, type, id, locale, result.value),
+      ...this.checkPagePath(type, result.value)
     ];
     return { doc: result.value, issues };
   }
@@ -2642,6 +2645,63 @@ export class Engine {
     return require(this.state, this.scope.session, { action, scope: "redirects" });
   }
 
+  /**
+   * Where the site's pages live in one language, for suggesting and checking page paths: each page's
+   * live path and the paths anyone's unpublished changes would move it to (as `checkUnique` counts them),
+   * the addresses other collections' pages use, and the paths exact redirects start at.
+   */
+  async pagePaths(localeInput?: string): Promise<PagePaths> {
+    const type = pagesType(this.config);
+    if(!type) return { pages: [], owned: [], redirects: [] };
+    require(this.state, this.scope.session, { action: "read", type });
+    const locale = this.locale(localeInput);
+    const title = titleField(this.config, type);
+    // One entry per page and path; where it lives now wins over a draft that keeps it there.
+    const pages = new Map<string, PagePath>();
+    function add(id: string, raw: string | null, live: boolean) {
+      let doc: Record<string, unknown> | null = null;
+      try {
+        doc = raw ? JSON.parse(raw) : null;
+      } catch {}
+      const path = doc?.path;
+      if(typeof path !== "string" || !path.startsWith("/")) return;
+      const key = `${id} ${path}`;
+      if(pages.get(key)?.live) return;
+      const name = title && typeof doc![title] === "string" && doc![title] ? doc![title] as string : null;
+      pages.set(key, { id, path, title: name, live });
+    }
+    const rows = await this.orm.select({ id: documents.id, published: documents.published }).from(documents)
+      .where(and(eq(documents.type, type), eq(documents.locale, locale))).limit(5000);
+    for(const row of rows) add(row.id, row.published, true);
+    const drafts = await this.orm.select({ id: branches.id, data: branches.data }).from(branches)
+      .innerJoin(documents, and(eq(documents.id, branches.id), eq(documents.locale, branches.locale)))
+      .where(and(eq(documents.type, type), eq(branches.locale, locale))).limit(5000);
+    for(const draft of drafts) add(draft.id, draft.data, false);
+    const owned = this.ownedPaths(type);
+    const redirects = (await this.state.redirects.all()).map(rule => rule.from).filter(from => !isDynamic(from));
+    return { pages: [...pages.values()], owned, redirects };
+  }
+
+  /** The addresses other collections' `url` or `preview` templates claim, which the pages collection's pages can't take. */
+  private ownedPaths(pages: string): OwnedPath[] {
+    const owned: OwnedPath[] = [];
+    for(const [other, settings] of Object.entries(this.config.collections ?? {})) {
+      if(other === pages) continue;
+      const template = typeof settings?.url === "string" ? settings.url : settings?.preview?.startsWith("/") ? settings.preview : null;
+      const claim = template ? ownedByTemplate(template) : null;
+      if(claim) owned.push({ ...claim, type: other });
+    }
+    return owned;
+  }
+
+  /** A page can't live at an address another collection's pages use. */
+  private checkPagePath(type: string, doc: DocumentData): Issue[] {
+    if(!this.isPages(type) || typeof doc.path !== "string") return [];
+    const owner = ownerOf(doc.path, this.ownedPaths(type));
+    if(!owner) return [];
+    return [{ path: ["path"], message: owner.exact ? `${owner.prefix} is taken by ${owner.type} documents` : `Addresses under ${owner.prefix} are taken by ${owner.type} documents` }];
+  }
+
   /** Whether documents of a type have a page whose address the CMS can work out. */
   hasUrl(type: string): boolean {
     const settings = this.config.collections?.[type];
@@ -2795,6 +2855,15 @@ export class Engine {
     if(!this.hasUrl(type)) return undefined;
     const from = this.documentUrl(type, before, id, locale);
     const to = this.documentUrl(type, after, id, locale);
+    // A page published at an address a redirect starts at replaces the redirect, which would otherwise
+    // send its visitors away before the page is looked up. The path picker warns about this before saving.
+    if(to && to !== from && this.isPages(type)) {
+      const shadowing = await this.state.redirects.byFrom(to);
+      if(shadowing && shadowing.document_id !== id) {
+        await this.state.redirects.remove(shadowing.id);
+        this.note({ redirectReplaced: `${shadowing.from} → ${shadowing.to}` });
+      }
+    }
     if(!from || !to || from === to) return undefined;
     try {
       // A page that moved back to an address it had no longer needs the redirect that left it.
