@@ -38,9 +38,11 @@ export default defineConfig({
       })
     },
 
-    // Services with categories: the category owns its list, so its order is the list's order.
+    // Services with categories: editors drag the categories into order (`ordered: true`), and each
+    // category owns its list of services, so their order within it is the list's order.
     serviceCategory: {
       label: "Service categories",
+      ordered: true,
       schema: v.object({
         name: v.text({ min: 1 }),
         summary: v.optional(v.text({ multiline: true })),
@@ -79,6 +81,7 @@ export default defineConfig({
     // People and proof: one collection each, referenced where shown.
     teamMember: {
       title: "name",
+      ordered: true,
       schema: v.object({ name: v.text(), role: v.text(), photo: v.optional(image()), bio: v.optional(richText()) })
     },
     testimonial: {

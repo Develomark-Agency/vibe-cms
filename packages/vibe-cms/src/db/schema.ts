@@ -28,10 +28,17 @@ export const documents = sqliteTable("vibe_documents", {
   created_at: integer().notNull(),
   updated_at: integer().notNull(),
   published_at: integer(),
-  updated_by: text()
+  updated_by: text(),
+  /**
+   * Where the document sits in an `ordered: true` collection: a fractional index, compared as text, the
+   * same on every locale row. Null in collections that aren't ordered, and for documents made before the
+   * collection was. Outside `published` and branches, so reordering is live at once and leaves nothing to publish.
+   */
+  position: text()
 }, t => [
   primaryKey({ columns: [t.id, t.locale] }),
-  index("vibe_documents_type").on(t.type, t.locale, t.updated_at)
+  index("vibe_documents_type").on(t.type, t.locale, t.updated_at),
+  index("vibe_documents_position").on(t.type, t.position)
 ]);
 
 /**

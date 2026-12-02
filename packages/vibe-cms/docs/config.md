@@ -84,6 +84,25 @@ Each collection takes its `schema` (`v.object({…})`, see `vibe-cms docs schema
 | `preview` | The document's URL on the site, where the editor's draft preview opens it (`vibe-cms docs preview`). `{field}` placeholders come from the document; `{id}` and `{locale}` also work. Slashes in values are kept, so `"{path}"` works for path fields. |
 | `url` | Where the document lives on the site, for redirects (`vibe-cms docs redirects`) and the addresses link fields and rich text links resolve to (`vibe-cms docs links`): a function of the document, or a template like `preview`. Defaults to `preview` when that is a path, and to `path` for the `pageSchema()` collection (the site's pages; a site has at most one). A template also keeps pages off its addresses: `/events/{slug}` reserves everything under `/events/`. A function can't be read that way, so pages can still be given addresses its documents use; prefer a template when you can. |
 | `singleton` | Exactly one document of this type, e.g. a homepage or footer content. Read it with `findFirst()`. |
+| `ordered` | Editors drag the collection's documents into order (service categories, team members, FAQs). See below. |
+
+### Ordered collections
+
+```ts
+serviceCategory: {
+  label: "Service categories",
+  ordered: true,
+  schema: v.object({ name: v.text() })
+}
+```
+
+With `ordered: true`, the collection's list in the editor has a drag handle on each row (and move up/down buttons, for the keyboard), and that order is the list's default sort. `findMany` returns the documents in that order unless you pass `orderBy`; `orderBy: [asc(serviceCategory.$order)]` asks for it explicitly, beside other sorts (`vibe-cms docs queries`). Agents and the CLI move documents with `documents.reorder` (`vibe-cms docs agents`).
+
+- The CMS keeps a hidden position per document (a fractional index), so a move writes only the document that moved. Translations share their document's place.
+- New documents go to the end. A document restored from the trash goes back where it was, or to the end if another document has taken its place.
+- Reordering is its own change and is **live at once**: it isn't content, so it leaves no unpublished changes on any document and can't clash with anyone's edits. Since it changes the live site, it needs permission to publish the type.
+- Documents that existed before you set `ordered: true` come after the ordered ones, oldest first, until the first move puts every document in place.
+- To order things within one parent (a category's services, a menu's items), keep a list of references on the parent instead (`vibe-cms docs modeling`).
 
 A site has at most one pages collection: the one whose schema is `pageSchema()` (`vibe-cms docs blocks`), under any name. `config.pages` is that collection, typed with the site's blocks, for `findPage(cms, config.pages, pathname)`; it's absent on a site without pages. `defineConfig` throws when two collections use `pageSchema()`, and warns once about a collection with a `path` field (`format: "path"`) that doesn't, since only `pageSchema()` makes a collection pages: such a collection needs `url` for redirects.
 

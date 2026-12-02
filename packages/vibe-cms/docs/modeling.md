@@ -14,7 +14,8 @@ A good model has one place for each fact. Editors change a fact in that place, a
 | A relationship the page renders as data (a post's author, a service's category) | `v.ref()`. |
 | A fixed set of choices the code relies on (a state, a status, a day of the week) | `v.enum` with `labels`, defined once and shared. |
 | A set of choices editors manage (categories, tags, locations) | A collection, referenced with `v.ref()`. |
-| Editor-controlled order | A `v.array(v.ref(...))` list on the owner: a singleton, or the parent document. Never a number field. |
+| Editor-controlled order of a whole collection (categories, team members, FAQs) | `ordered: true` on the collection: editors drag its documents into order, and that's how `findMany` returns them. Never a number field. |
+| Editor-controlled order within one parent (a category's services, a menu's items) | A `v.array(v.ref(...))` list on the owner: the parent document, or a singleton. |
 | A value repeated across content (phone, prices, rating) | A variable (`vibe-cms docs variables`). |
 | A value worked out from other fields | Don't store it. Work it out where it's used, or keep it in a `readOnly` field that a plugin fills. |
 | Contact details, socials, hours, payment methods | One settings singleton, structured: an object per address, a list of objects per set of hours. Not one free-text box. |
@@ -37,7 +38,9 @@ Each of these has been built, shipped and migrated away from. What goes wrong co
 
 ### Hand-typed order numbers
 
-`order: v.number()`, with editors typing 1, 2, 3. Numbers collide, leave gaps and need renumbering when something is inserted. Let the owner hold the order: a category has `services: v.array(v.ref("service"))`, a navigation singleton has `items`. The list is the order, and `with` returns the items in it.
+`order: v.number()`, with editors typing 1, 2, 3. Numbers collide, leave gaps and need renumbering when something is inserted. To order a whole collection, set `ordered: true` on it: editors drag its documents into order in the editor, new ones go to the end, and `findMany` returns them in that order (`vibe-cms docs config`). To order things within one parent, let the owner hold the order: a category has `services: v.array(v.ref("service"))`, a navigation singleton has `items`. The list is the order, and `with` returns the items in it.
+
+A singleton holding a reference list of a whole collection (`categoryOrder: { categories: v.array(v.ref("serviceCategory")) }`) used to stand in for `ordered: true`. It's a separate document editors have to find, and new documents aren't in it until someone adds them. Use `ordered: true` instead.
 
 ### A parent and child guessed from path prefixes, or anything matched by its text
 
@@ -118,13 +121,15 @@ Avoids: hours as one free-text box (they're a list of day, opens and closes, so 
 
 ### Services with categories
 
-A category owns its member list, and so its order. A service doesn't point back at its category: a service belongs to one category, and the category's list is the only place that says so.
+Categories are dragged into order (`ordered: true`). A category owns its member list, and so its order. A service doesn't point back at its category: a service belongs to one category, and the category's list is the only place that says so.
 
 ```ts
 // examples/schemas/src/modeling.ts
-    // Services with categories: the category owns its list, so its order is the list's order.
+    // Services with categories: editors drag the categories into order (`ordered: true`), and each
+    // category owns its list of services, so their order within it is the list's order.
     serviceCategory: {
       label: "Service categories",
+      ordered: true,
       schema: v.object({
         name: v.text({ min: 1 }),
         summary: v.optional(v.text({ multiline: true })),
@@ -155,7 +160,7 @@ A category page lists its services in the editors' order, and a service page fin
 }
 
 export async function servicesByCategory(cms: Cms) {
-  // `with` expands the category's references, in the order editors put them in.
+  // Categories come in the order editors dragged them into; `with` expands each one's services in its list's order.
   return cms.query(serviceCategory).findMany({ with: { services: true } });
 }
 
@@ -169,7 +174,7 @@ export async function serviceWithFaqs(cms: Cms, slug: string) {
   ]);
 ```
 
-Avoids: a `category` text field on the service; an `order` number on both; FAQs typed again on every service (they're one collection, referenced).
+Avoids: a `category` text field on the service; an `order` number on both; a singleton listing the categories to order them; FAQs typed again on every service (they're one collection, referenced).
 
 To refuse a service that two categories both list, add a check that queries the other categories: `vibe-cms docs server-hooks` has it as a recipe.
 
@@ -226,6 +231,7 @@ One collection for each, referenced where they're shown.
     // People and proof: one collection each, referenced where shown.
     teamMember: {
       title: "name",
+      ordered: true,
       schema: v.object({ name: v.text(), role: v.text(), photo: v.optional(image()), bio: v.optional(richText()) })
     },
     testimonial: {
@@ -239,13 +245,16 @@ One collection for each, referenced where they're shown.
     },
 ```
 
-A block or page that shows chosen people holds `v.array(v.ref("teamMember"))`, so editors pick and order them there. Pages that show everyone query the collection:
+A block or page that shows chosen people holds `v.array(v.ref("teamMember"))`, so editors pick and order them there. Pages that show everyone query the collection, which is `ordered: true` so editors drag the whole team into order:
 
 ```ts
 // examples/schemas/src/modeling-queries.ts
 }
 
 export async function team(cms: Cms) {
+  // An ordered collection: findMany returns it in the order editors dragged it into.
+  return cms.query(teamMember).findMany();
+}
 ```
 
 Avoids: team members written as a block of text; testimonials copied between pages; FAQs both as a collection and inline arrays; a testimonial's service as a typed name (it's a reference).
@@ -333,7 +342,7 @@ Before you import or seed content, check the model against this guide:
 - Every choice the code relies on is an enum, and every choice editors manage is a collection.
 - Nothing is stored twice, and nothing is stored that can be worked out.
 - No two fields can contradict each other.
-- Order lives in a list on the owner, not in a number field.
+- Order is `ordered: true` for a whole collection, or a list on the owner within one parent; never a number field.
 - Anything repeated across the site is a variable or a settings field.
 - Nothing the site says is hardcoded in a component.
 - Every collection with its own page has a `url` template.

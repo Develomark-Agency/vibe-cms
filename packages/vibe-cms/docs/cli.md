@@ -38,7 +38,7 @@ Every action the editor uses is a command: `vibe-cms <group> <action>`, with fla
 | Group | Actions |
 |---|---|
 | `schema` | `list`, `get` |
-| `documents` | `list`, `get`, `create`, `update`, `delete`, `publish`, `changes`, `pending`, `discard-changes`, `unpublish`, `references`, `versions`, `version`, `restore-version`, `schedule`, `unschedule`, `purge-unknown` |
+| `documents` | `list`, `get`, `create`, `update`, `delete`, `reorder`, `publish`, `changes`, `pending`, `discard-changes`, `unpublish`, `references`, `versions`, `version`, `restore-version`, `schedule`, `unschedule`, `purge-unknown` |
 | `assets` | `list`, `get`, `upload`, `update`, `replace-content`, `delete` |
 | `folders` | `list`, `create`, `move`, `delete` |
 | `trash` | `list`, `get`, `restore`, `purge`, `empty` |
@@ -51,6 +51,7 @@ bunx vibe-cms documents list --type post --sort -publishedAt --limit 10 --site h
 bunx vibe-cms assets upload --file ./cover.jpg --folder posts --type post --field cover --site http://localhost:1337
 bunx vibe-cms documents update --type post --id doc_… --data @post.json --site http://localhost:1337
 bunx vibe-cms documents publish --type post --id doc_… --dry-run --site http://localhost:1337   # every check, nothing published
+bunx vibe-cms documents reorder --type author --id doc_… --before doc_… --site http://localhost:1337   # ordered collections; live at once
 ```
 
 Flags:
