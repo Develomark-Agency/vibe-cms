@@ -18,9 +18,10 @@ import type {
   TextSchema,
   UnionSchema
 } from "../schema/types.ts";
-import { findReferences, hasLinks, isAssetValue, isRecord, mapLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type Issue } from "../schema/validate.ts";
+import { findReferences, hasLinks, isAssetValue, isRecord, mapLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type FoundReference, type Issue } from "../schema/validate.ts";
 import { describeCondition, inactiveFields, stripInactive } from "../schema/conditions.ts";
 import { documentLink, isExternalHref, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../links.ts";
+import { findSections, hasSections, labelAt, resolveSections, sectionIds, sectionIssues } from "../sections.ts";
 import type { Session, WriteAction } from "../server/index.ts";
 import { analyzeImage, extensionFor, mimeFor, mimeMatches } from "./analyze.ts";
 import { BACKUP_ACCESS_KEY, backupAccess, can, canPlugin, require, requirePlugin, type Permit, type PluginPermit } from "./auth.ts";
@@ -294,6 +295,19 @@ function decodePath(path: string): string {
   }
 }
 
+/** The sections of a working copy as the link picker lists them, each marked with whether the live copy has it. */
+function linkSections(schema: ObjectSchema, working: DocumentData | null, live: DocumentData | null): LinkSection[] {
+  const published = live ? sectionIds(schema, live) : new Set<string>();
+  return findSections(schema, working).map(section => ({
+    id: section.id,
+    block: section.block,
+    label: section.label,
+    ...(section.title ? { title: section.title } : {}),
+    default: !section.typed,
+    live: published.has(section.id)
+  }));
+}
+
 /** A link target as a map key. */
 function targetKey(target: LinkTarget): string {
   return `${target.type}/${target.id}`;
@@ -327,7 +341,37 @@ export interface LinkDocument {
   title: string,
   /** Where it lives on the site: its live address, or before it's published, the one it will have. */
   url: string | null,
-  status: DocumentMeta["status"]
+  status: DocumentMeta["status"],
+  /** With `sections: true`: the blocks with IDs a link can jump to, in page order. */
+  sections?: LinkSection[]
+}
+
+/** A section a link can jump to: a block with an ID, as the link picker lists it. */
+export interface LinkSection {
+  /** The ID links store as `anchor`. */
+  id: string,
+  /** The block's type and label: `faq`, `FAQ`. */
+  block: string,
+  label: string,
+  /** The block's heading or first text, to tell sections of one kind apart. */
+  title?: string,
+  /** Whether the ID is the block's default rather than typed. */
+  default: boolean,
+  /** Whether the live page has it; false for a section only in unpublished changes. */
+  live: boolean
+}
+
+/** A link from another document to this one, as `links.incoming` lists them. */
+export interface IncomingLink {
+  /** The document holding the link. */
+  from: LinkDocument,
+  /** Where in it: keys and indexes to the link field (or rich text link), and the field's label. */
+  path: Array<string | number>,
+  field: string,
+  /** The section it jumps to, if any. */
+  anchor?: string,
+  /** Whether the live copy has the link; false when it's only in someone's unpublished changes. */
+  live: boolean
 }
 
 /** A trashed document row: its branches travel with it. Older entries carry a `draft` instead. */
@@ -674,6 +718,8 @@ export class Engine {
     // Drafts may be invalid by design; a published copy that doesn't fit was stored under an older schema.
     if(!drafts) checkStoredShape(type, schema, docs);
     docs = await this.resolveAssets(schema, docs);
+    // Each block with a Section ID comes back with its ID as `anchor`: the typed one, else its default.
+    if(hasSections(schema)) docs = docs.map(doc => resolveSections(schema, doc));
     if(hasLinks(schema)) docs = await this.resolveLinks(schema, docs, locale, drafts);
     if(args.with) await this.expand(type, docs, args.with, locale, drafts);
     if(this.state.plugins.has.read) {
@@ -1237,7 +1283,8 @@ export class Engine {
     const first = validate<DocumentData>(schema, input.doc, before.options);
     const valid = first.issues.length === 0
       && before.check(first.value).length === 0
-      && (await this.checkReferences(schema, first.value)).length === 0;
+      && (await this.checkReferences(schema, first.value, id)).length === 0
+      && sectionIssues(schema, first.value).length === 0;
     const output = { type, valid, doc: first.value } as HookArgs<"content.beforeWrite">[1];
     try {
       await this.state.plugins.transform("content.beforeWrite", { ...hookInput, valid }, output);
@@ -1251,9 +1298,10 @@ export class Engine {
     const issues = [
       ...result.issues,
       ...after.check(result.value),
-      ...await this.checkReferences(schema, result.value),
+      ...await this.checkReferences(schema, result.value, id),
       ...await this.checkUnique(schema, type, id, locale, result.value),
-      ...this.checkPagePath(type, result.value)
+      ...this.checkPagePath(type, result.value),
+      ...sectionIssues(schema, result.value)
     ];
     // Fields whose `when` doesn't hold stay in drafts but never reach the live copy.
     return { doc: action === "publish" ? stripInactive(schema, result.value) : result.value, issues };
@@ -1283,8 +1331,13 @@ export class Engine {
     return issues;
   }
 
-  /** Every ref must point at an existing document of the right type; every asset must exist and fit its field. */
-  async checkReferences(schema: AnySchema, value: unknown): Promise<Issue[]> {
+  /**
+   * Every ref must point at an existing document of the right type; every asset must exist and fit its field;
+   * a link's section must be one of its document's sections, when that document's blocks have IDs. `self` is
+   * the document being written: section IDs its links already had (in any copy of it) stay accepted, so a
+   * section renamed since doesn't stop it saving.
+   */
+  async checkReferences(schema: AnySchema, value: unknown, self?: string): Promise<Issue[]> {
     const found = findReferences(schema, value);
     if(found.length === 0) return [];
     const issues: Issue[] = [];
@@ -1312,6 +1365,7 @@ export class Engine {
       if(!actual) issues.push({ path: ref.path, message: "Referenced document does not exist" });
       else if(expected && actual !== expected) issues.push({ path: ref.path, message: `Must reference a ${expected}` });
     }
+    issues.push(...await this.checkLinkSections(found.filter(f => f.kind === "link" && f.anchor && types.get((f.value as LinkTarget).id) === (f.value as LinkTarget).type), self, self ? sectionIds(schema, value) : undefined));
     const assets = found.filter(f => f.kind === "asset");
     const rows = new Map<string, AssetRow>();
     for(const chunk of chunks([...new Set(assets.map(a => (a.value as { asset: string }).asset))])) {
@@ -1328,6 +1382,73 @@ export class Engine {
       if(message) issues.push({ path: asset.path, message });
     }
     return issues;
+  }
+
+  /**
+   * Links to a section of a document whose blocks have IDs must name one of its sections: in its live copy or
+   * anyone's unpublished changes, in any language. Documents without sections (pages from templates) take any
+   * section ID. A section ID the writing document's links already had is kept, so a section renamed since
+   * doesn't stop unrelated edits saving; the editor warns about those links instead.
+   */
+  private async checkLinkSections(links: FoundReference[], self?: string, own?: Set<string>): Promise<Issue[]> {
+    const checked = links.filter(link => hasSections(getSchema(this.config, (link.value as LinkTarget).type)));
+    if(!checked.length) return [];
+    const sections = await this.sectionsAnywhere(checked.map(link => link.value as LinkTarget));
+    let kept: Set<string> | undefined;
+    const issues: Issue[] = [];
+    for(const link of checked) {
+      const target = link.value as LinkTarget;
+      const ids = sections.get(targetKey(target)) ?? new Set<string>();
+      // A link to a section of the page it's on can name a section added in this same edit.
+      if(target.id === self) for(const id of own ?? []) ids.add(id);
+      if(ids.has(link.anchor!)) continue;
+      kept ??= self ? await this.storedAnchors(self) : new Set();
+      if(kept.has(`${targetKey(target)}#${link.anchor}`)) continue;
+      const known = [...ids].slice(0, 8).map(id => `#${id}`).join(", ");
+      issues.push({
+        path: [...link.path.slice(0, -1), "anchor"],
+        message: ids.size ? `That page has no section #${link.anchor}. Its sections: ${known}${ids.size > 8 ? ", …" : ""}` : `That page has no section #${link.anchor}: none of its blocks has a Section ID yet`
+      });
+    }
+    return issues;
+  }
+
+  /** The section IDs of documents in every copy of them: live and anyone's unpublished changes, in any language. */
+  private async sectionsAnywhere(targets: readonly LinkTarget[]): Promise<Map<string, Set<string>>> {
+    const out = new Map<string, Set<string>>();
+    const ids = [...new Set(targets.map(t => t.id))];
+    for(const chunk of chunks(ids, Math.floor(MAX_PARAMS / 2))) {
+      const marks = chunk.map(() => "?").join(", ");
+      const rows = await all<{ id: string, type: string, data: string | null }>(this.db,
+        `SELECT id, type, published AS data FROM vibe_documents WHERE id IN (${marks})
+          UNION ALL SELECT b.id, d.type, b.data FROM vibe_branches b JOIN vibe_documents d ON d.id = b.id AND d.locale = b.locale WHERE b.id IN (${marks})`,
+        [...chunk, ...chunk]);
+      for(const row of rows) {
+        if(!row.data || !(row.type in this.config.schemas)) continue;
+        const key = targetKey(row);
+        const set = out.get(key) ?? new Set<string>();
+        for(const id of sectionIds(getSchema(this.config, row.type), parseCopy(getSchema(this.config, row.type), row.data))) set.add(id);
+        out.set(key, set);
+      }
+    }
+    return out;
+  }
+
+  /** `type/id#anchor` for every link with a section in any stored copy of a document. */
+  private async storedAnchors(id: string): Promise<Set<string>> {
+    const rows = await all<{ type: string, data: string | null }>(this.db,
+      `SELECT type, published AS data FROM vibe_documents WHERE id = ?
+        UNION ALL SELECT d.type, b.data FROM vibe_branches b JOIN vibe_documents d ON d.id = b.id AND d.locale = b.locale WHERE b.id = ?`,
+      [id, id]);
+    const out = new Set<string>();
+    for(const row of rows) {
+      if(!row.data || !(row.type in this.config.schemas)) continue;
+      const schema = getSchema(this.config, row.type);
+      for(const found of findReferences(schema, parseCopy(schema, row.data))) {
+        if(found.kind === "link" && found.anchor) out.add(`${targetKey(found.value as LinkTarget)}#${found.anchor}`);
+      }
+    }
+    return out;
   }
 
   /**
@@ -1362,17 +1483,21 @@ export class Engine {
     ]);
     this.afterWrite({ type, id, locale, action: "publish", valid: true, doc });
     const redirect = await this.redirectAfterPublish(type, id, locale, live, doc, selection.redirect === true);
-    return { ...(await this.getDocument(type, id, locale)), issues: [], ...(redirect ? { redirect } : {}) };
+    // Publishing goes ahead when it breaks links to a section; whoever published hears which.
+    const warnings = await this.brokenSectionLinks(type, id, locale, schema, live, doc);
+    return { ...(await this.getDocument(type, id, locale)), issues: [], ...(redirect ? { redirect } : {}), ...(warnings.length ? { warnings } : {}) };
   }
 
   /**
    * Publishing without storing anything: the merge, `content.beforeValidate` and `content.beforeWrite` (with
    * `dryRun: true`), validation, `unique` and references, refusing exactly as `publish` would. Writes nothing:
-   * no version, no `content.afterWrite`, no redirect.
+   * no version, no `content.afterWrite`, no redirect. Answers with publishing's `warnings` too.
    */
-  async publishDryRun(type: string, id: string, localeInput?: string, selection: PublishSelection = {}): Promise<{ ok: true }> {
-    await this.checkPublish(type, id, this.locale(localeInput), selection, true);
-    return { ok: true };
+  async publishDryRun(type: string, id: string, localeInput?: string, selection: PublishSelection = {}): Promise<{ ok: true, warnings?: string[] }> {
+    const locale = this.locale(localeInput);
+    const checked = await this.checkPublish(type, id, locale, selection, true);
+    const warnings = checked.nothing ? [] : await this.brokenSectionLinks(type, id, locale, checked.schema, checked.live, checked.doc);
+    return { ok: true, ...(warnings.length ? { warnings } : {}) };
   }
 
   /** Everything `publish` does before storing: permission, the merge, the write pipeline. Only reads. */
@@ -1701,7 +1826,11 @@ export class Engine {
     const field = configured ?? ["title", "name", "label", "heading"].find(key => shape[key] && unwrap(shape[key]).type === "text")
       ?? Object.entries(shape).find(([, schema]) => unwrap(schema).type === "text")?.[0];
     const value = field ? doc[field] : undefined;
-    return typeof value === "string" && value.trim() ? value.slice(0, 200) : "Untitled";
+    if(typeof value === "string" && value.trim()) return value.slice(0, 200);
+    // A singleton without a title is known by its collection: "Settings".
+    const settings = this.config.collections?.[type];
+    if(settings?.singleton) return settings.label ?? type.charAt(0).toUpperCase() + type.slice(1);
+    return "Untitled";
   }
 
   async versions(type: string, id: string, localeInput?: string) {
@@ -3101,8 +3230,11 @@ export class Engine {
     };
   }
 
-  /** What a link picker shows for each document: title, address, status. Null for one that doesn't exist or can't be read. */
-  async describeLinks(targets: readonly LinkTarget[], localeInput?: string): Promise<Array<LinkDocument | null>> {
+  /**
+   * What a link picker shows for each document: title, address, status, and with `sections` the sections a
+   * link can jump to (from your working copy). Null for one that doesn't exist or can't be read.
+   */
+  async describeLinks(targets: readonly LinkTarget[], localeInput?: string, options: { sections?: boolean } = {}): Promise<Array<LinkDocument | null>> {
     const locale = this.locale(localeInput);
     const ids = [...new Set(targets.map(t => t.id))];
     const rows: WorkingRow[] = [];
@@ -3125,8 +3257,74 @@ export class Engine {
         id: target.id,
         title: this.titleOf(target.type, draft ?? live),
         url: this.hasUrl(target.type) ? this.documentUrl(target.type, live ?? draft, target.id, locale) : null,
-        status: documentStatus(row)
+        status: documentStatus(row),
+        ...(options.sections ? { sections: linkSections(schema, draft ?? live, live) } : {})
       };
+    });
+  }
+
+  /**
+   * Links from other documents to this one, in their live copies and anyone's unpublished changes: what
+   * breaks when it's deleted, and with `anchor`, when the section it names is renamed or removed.
+   */
+  async incomingLinks(input: { type: string, id: string, locale?: string }): Promise<{ links: IncomingLink[] }> {
+    require(this.state, this.scope.session, { action: "read", type: input.type });
+    const locale = this.locale(input.locale);
+    const rows = await all<{ id: string, type: string, published: string | null }>(this.db,
+      `SELECT d.id, d.type, d.published FROM vibe_documents d WHERE d.id != ? AND (instr(d.published, ?) > 0
+        OR EXISTS (SELECT 1 FROM vibe_branches b WHERE b.id = d.id AND b.locale = d.locale AND instr(b.data, ?) > 0)) LIMIT 200`,
+      [input.id, `"${input.id}"`, `"${input.id}"`]);
+    if(!rows.length) return { links: [] };
+    const branchRows = await all<{ id: string, data: string }>(this.db,
+      `SELECT id, data FROM vibe_branches WHERE id IN (${rows.map(() => "?").slice(0, MAX_PARAMS).join(", ")})`,
+      rows.slice(0, MAX_PARAMS).map(row => row.id));
+    type Found = { type: string, id: string, path: Array<string | number>, field: string, anchor?: string, live: boolean };
+    const found = new Map<string, Found>();
+    const collect = (type: string, id: string, data: string | null, live: boolean) => {
+      if(!data || !(type in this.config.schemas)) return;
+      const schema = getSchema(this.config, type);
+      for(const ref of findReferences(schema, parseCopy(schema, data))) {
+        const target = ref.kind === "link" ? ref.value as LinkTarget : undefined;
+        if(!target || target.id !== input.id || target.type !== input.type) continue;
+        const path = ref.path.slice(0, -1);
+        const key = `${type}/${id}/${path.join(".")}#${ref.anchor ?? ""}`;
+        const known = found.get(key);
+        if(known) known.live ||= live;
+        else found.set(key, { type, id, path, field: labelAt(schema, parseCopy(schema, data), path), ...(ref.anchor ? { anchor: ref.anchor } : {}), live });
+      }
+    };
+    for(const row of rows) {
+      collect(row.type, row.id, row.published, true);
+      for(const branch of branchRows.filter(b => b.id === row.id)) collect(row.type, row.id, branch.data, false);
+    }
+    const list = [...found.values()];
+    const sources = [...new Map(list.map(link => [targetKey(link), { type: link.type, id: link.id }])).values()];
+    const described = new Map((await this.describeLinks(sources, locale)).filter((doc): doc is LinkDocument => doc !== null).map(doc => [targetKey(doc), doc]));
+    return {
+      links: list.flatMap(link => {
+        const from = described.get(targetKey(link));
+        return from ? [{ from, path: link.path, field: link.field, ...(link.anchor ? { anchor: link.anchor } : {}), live: link.live }] : [];
+      })
+    };
+  }
+
+  /**
+   * Links that point at sections a new live copy no longer has, as warnings for whoever publishes it. Only
+   * sections the old live copy had count: links already pointing nowhere were broken before.
+   */
+  private async brokenSectionLinks(type: string, id: string, locale: string, schema: ObjectSchema, live: DocumentData | null, next: DocumentData): Promise<string[]> {
+    if(!live || !hasSections(schema)) return [];
+    const remaining = sectionIds(schema, next);
+    const gone = [...sectionIds(schema, live)].filter(section => !remaining.has(section));
+    if(!gone.length) return [];
+    const { links } = await this.incomingLinks({ type, id, locale });
+    const broken = links.filter(link => link.anchor && gone.includes(link.anchor));
+    const byAnchor = new Map<string, IncomingLink[]>();
+    for(const link of broken) byAnchor.set(link.anchor!, [...byAnchor.get(link.anchor!) ?? [], link]);
+    return [...byAnchor].map(([anchor, list]) => {
+      const names = [...new Set(list.map(link => `${link.from.title} (${link.field})`))];
+      const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+      return `This page no longer has a section #${anchor}, so ${list.length === 1 ? "a link to it goes" : `${list.length} links to it go`} to the top of the page instead: ${shown}. Give a section the ID ${anchor} again, or change ${list.length === 1 ? "the link" : "the links"}.`;
     });
   }
 

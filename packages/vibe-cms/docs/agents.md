@@ -68,7 +68,7 @@ One tool per action, with dots as underscores: `documents.publish` → `document
 | Schema | `schema_list`, `schema_get` (a content type's fields as JSON Schema: what `data` must look like) |
 | Documents | `documents_list`, `documents_get`, `documents_create`, `documents_update`, `documents_delete`, `documents_reorder`, `documents_publish`, `documents_changes`, `documents_pending`, `documents_discardChanges`, `documents_unpublish`, `documents_references`, `documents_versions`, `documents_version`, `documents_restoreVersion`, `documents_schedule`, `documents_unschedule`, `documents_purgeUnknown` |
 | Pages | `pages_paths` (where every page lives in a language, the addresses other collections use, and redirect sources: check a path before giving a page one) |
-| Links | `links_match` (the document at a path on the site, as a link field's value), `links_search` (documents to link to, with their addresses), `links_describe` (`vibe-cms docs links`) |
+| Links | `links_match` (the document at a path on the site, as a link field's value), `links_search` (documents to link to, with their addresses), `links_describe` (with `sections: true`, a page's sections to link to), `links_incoming` (links pointing at a document and the sections they jump to) (`vibe-cms docs links`) |
 | Media | `assets_list`, `assets_get`, `assets_upload`, `assets_update`, `assets_replaceContent`, `assets_delete`, `folders_list`, `folders_create`, `folders_move`, `folders_delete` |
 | Trash | `trash_list`, `trash_get`, `trash_restore`, `trash_purge`, `trash_empty` |
 | Site | `site_get`, `site_update` |
@@ -85,6 +85,7 @@ How they behave:
 - Fields with a condition (`x-when` in `schema_get`, e.g. `{ "hasPage": true }`) apply only when their siblings have those values. Otherwise they're ignored: not checked or published, and a write that sets one gets an `issues` note. Set the controlling field first.
 - References take document IDs (`vibe-cms docs references`); translations take a `locale` (`vibe-cms docs localization`).
 - Link fields take `{ to: { type, id }, anchor? }` for a page on the site, or `{ href }` for a URL where the field allows one. `links_match` turns a path into the link for the document there; `links_search` finds documents to link to (`vibe-cms docs links`).
+- A link's `anchor` is a section of the page: one of the IDs `links_describe` lists with `sections: true` (a block's Section ID, typed or its default). Two blocks on a page can't share an ID: publishing refuses until each has its own. Before renaming or removing a section, `links_incoming` lists the links to it; publishing answers with `warnings` naming links that no longer find their section (`vibe-cms docs blocks`).
 - Deleting moves things to the trash; `trash_purge` and `trash_empty` can't be undone.
 
 ## Errors

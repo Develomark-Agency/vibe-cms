@@ -22,6 +22,7 @@ A good model has one place for each fact. Editors change a fact in that place, a
 | Copy the site shows (headlines, button labels, the brand name) | Content or settings. Not strings in components. |
 | One thing that exists once (navigation, footer, business profile) | A collection with `singleton: true`. |
 | A page editors compose and give a URL | The one `pageSchema()` collection (`vibe-cms docs blocks`). |
+| A section of a page links jump to (`/services/packing#estimate`) | `defineBlock({ anchor: "estimate" })` on the block, or `anchor: true` for one with no default ID (`vibe-cms docs blocks`). Never an `anchor` text field of your own. |
 | Anything with a URL that isn't a page (service, post, location) | A collection with a `url` template, so redirects know where it lives. |
 
 ## Anti-patterns
@@ -35,6 +36,12 @@ Each of these has been built, shipped and migrated away from. What goes wrong co
 ### A link built from a union of a reference and a URL
 
 `v.union([v.object({ kind: v.literal("page"), page: v.ref("page") }), v.object({ kind: v.literal("external"), url: v.text() })])`, plus a loader that queries every page, service and post to map IDs to paths. It can't be limited to some collections without one variant each, the editor shows it as a form (a kind dropdown, then a picker or a text box), and every site rewrites the loader. `v.link({ to: ["page", "service"], external: true })` is one field with one picker, and comes back with its address. Seed scripts turn paths into links with `cms.linkFor("/services/cleaning")`.
+
+### Section IDs as a field of your own
+
+An `anchor: v.optional(v.text({ format: "slug" }))` on every block, a table of default IDs per block type and a helper each component calls to pick one, a plugin refusing pages where two blocks share an ID, and a free-text section on links. A typo or a renamed section silently breaks the jump. Declare `anchor` on `defineBlock` instead: the block gets a Section ID field with its default, components receive the ID as `anchor`, duplicate IDs can't be published, links choose from the page's real sections, and renaming a linked section warns the editor (`vibe-cms docs blocks`).
+
+Existing blocks with their own `anchor` field keep working while you move them over: links can still choose their IDs, and they aren't checked for duplicates or filled in. Moving a block to `defineBlock({ anchor })` keeps its stored IDs, since the Section ID field has the same key; drop your own field from `fields` when you do.
 
 ### Hand-typed order numbers
 

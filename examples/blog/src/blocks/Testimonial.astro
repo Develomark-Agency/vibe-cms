@@ -4,9 +4,9 @@ import type { BlockProps } from "vibe-cms/blocks";
 import type { Testimonial } from "./definitions.ts";
 
 type Props = BlockProps<typeof Testimonial>;
-const { quote, name, company, photo } = Astro.props;
+const { quote, name, company, photo, anchor } = Astro.props;
 ---
-<figure class="testimonial">
+<figure class="testimonial" id={anchor}>
   <blockquote>“{quote}”</blockquote>
   <figcaption>
     {photo && <img src={photo.url} alt={photo.alt ?? ""} width="48" height="48" loading="lazy" />}

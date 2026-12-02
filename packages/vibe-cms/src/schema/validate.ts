@@ -256,7 +256,9 @@ export interface FoundReference {
   kind: "ref" | "asset" | "link",
   schema: RefSchema | AssetSchema | LinkSchema,
   value: unknown,
-  path: Path
+  path: Path,
+  /** A link's section ID, when it has one. */
+  anchor?: string
 }
 
 /** Finds every reference and asset in a (validated) value, following the schema. */
@@ -276,7 +278,8 @@ export function findReferences(schema: AnySchema, value: unknown, path: Path = [
         return;
       case "link": {
         const target = linkTarget(v);
-        if(target) found.push({ kind: "link", schema: s as LinkSchema, value: target, path: [...p, "to"] });
+        const anchor = normalizeAnchor((v as { anchor?: unknown }).anchor);
+        if(target) found.push({ kind: "link", schema: s as LinkSchema, value: target, path: [...p, "to"], ...(anchor ? { anchor } : {}) });
         return;
       }
       case "asset":
