@@ -259,4 +259,15 @@ describe("ordered collections", () => {
     await t.action("documents.create", { type: "post", data: { title: "New" }, publish: true });
     expect((await t.client().query(config.schemas.post).findMany()).map(d => d.title)).toEqual(["New", "Old"]);
   });
+
+  test("documents saved in the same millisecond list newest made first, not by their random ids", async () => {
+    const titles = ["A", "B", "C", "D", "E", "F"];
+    for(const title of titles) await t.action("documents.create", { type: "post", data: { title }, publish: true });
+    t.env.DB.sqlite.query("UPDATE vibe_documents SET updated_at = 1000 WHERE type = 'post'").run();
+    expect((await t.client().query(config.schemas.post).findMany()).map(d => d.title)).toEqual([...titles].reverse());
+    const list = await t.action("documents.list", { type: "post", sort: "-$updatedAt" });
+    expect(list.body.docs.map((d: { title: string }) => d.title)).toEqual([...titles].reverse());
+    const oldest = await t.action("documents.list", { type: "post", sort: "$updatedAt" });
+    expect(oldest.body.docs.map((d: { title: string }) => d.title)).toEqual(titles);
+  });
 });

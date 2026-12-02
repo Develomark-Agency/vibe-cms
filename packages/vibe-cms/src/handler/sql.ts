@@ -117,6 +117,12 @@ export class SqlBuilder {
         return `c.position IS NULL, c.position ${o.dir === "desc" ? "DESC" : "ASC"}, `
           + "(SELECT MIN(r.created_at) FROM vibe_documents r WHERE r.id = c.id), (SELECT MIN(r.rowid) FROM vibe_documents r WHERE r.id = c.id)";
       }
+      // Times tie for documents saved in the same millisecond: those keep the order they were made in (rowid),
+      // newest last ascending and first descending, rather than falling back to their random ids.
+      if(column === "updated_at" || column === "created_at" || column === "published_at") {
+        const dir = o.dir === "desc" ? "DESC" : "ASC";
+        return `${column} ${dir}, (SELECT MIN(r.rowid) FROM vibe_documents r WHERE r.id = c.id) ${dir}`;
+      }
       return `${column} ${o.dir === "desc" ? "DESC" : "ASC"}`;
     }).join(", ");
   }

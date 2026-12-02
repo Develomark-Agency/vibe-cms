@@ -723,7 +723,7 @@ export class Engine {
     const sql = new SqlBuilder(drafts ? "c.draft" : "c.published");
     const where = sql.where(args.where);
     const order = args.orderBy?.length || !this.isOrdered(type)
-      ? sql.orderBy(args.orderBy, "c.updated_at DESC")
+      ? sql.orderBy(args.orderBy?.length ? args.orderBy : [{ path: ["$updatedAt"], dir: "desc" }], "")
       : sql.orderBy([{ path: ["$order"], dir: "asc" }], "");
     const limit = Math.min(Math.max(args.limit ?? 100, 0), 1000);
     const rows = await all<WorkingRow>(
