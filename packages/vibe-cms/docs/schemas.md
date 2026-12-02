@@ -101,6 +101,28 @@ Presets from other packages are built from these: `richText()` (`vibe-cms docs r
 - Any field can hold `{ "$var": "key" }` instead of its value, bound to a site-wide variable that fits it; text fields can hold `{{key}}` tokens. Length, `format` and `pattern` are checked on the text with variables filled in. See `vibe-cms docs variables`.
 - References must point at existing documents, and a referenced document can't be deleted while referenced (`CONFLICT`, with the references).
 
+## Conditional fields (`when`)
+
+Any field can apply only when sibling fields (in the same object) have given values:
+
+```ts
+hasPage: v.boolean({ label: "Has a page" }),
+heading: v.optional(v.text({ when: { hasPage: true } })),
+body: richText({ label: "Page text", min: 1, when: { hasPage: true } }),
+kind: v.enum(["image", "video", "embed"]),
+url: v.text({ format: "url", when: { kind: ["video", "embed"] } })   // one of these values
+```
+
+Every key in a condition must hold. While a field's condition doesn't hold:
+
+- **Editor:** the field is hidden. Turning the condition back on shows it again with its value; drafts keep it.
+- **Validation:** it isn't checked, so `body` above is required only when `hasPage` is on.
+- **Publishing:** its value is left out of the published copy, so queries never return it.
+- **Types:** a field with `when` is optional in `Infer` and `InferOutput`.
+- **Agents:** `schema_get` describes the condition (in the field's description and as `x-when`), and a write that sets a hidden field gets an `issues` entry saying it's ignored.
+
+Conditions are data: they compare siblings to fixed values only, equality or one of a list. They can't depend on a field that itself has `when`, and `defineConfig` throws, naming the fields, when one does, when it names a field that isn't a sibling, or when it compares a boolean, enum or literal against a value it can't hold. Anything more complex is a plugin's `content.beforeWrite` (`vibe-cms docs server-hooks`); genuinely different shapes are a union.
+
 ## Unions
 
 A union of objects with a `v.literal` discriminant gets a type picker in the editor, and narrowing on the discriminant narrows the TypeScript type:

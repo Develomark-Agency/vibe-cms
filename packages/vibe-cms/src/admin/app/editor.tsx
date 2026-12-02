@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { applies } from "../../schema/conditions.ts";
 import {
   CalendarClockIcon,
   CheckIcon,
@@ -555,7 +556,7 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
             )}
             <FieldChangesProvider value={fieldChanges}>
               <form className="flex flex-col gap-6" onSubmit={e => e.preventDefault()}>
-                {Object.entries(schema.shape).map(([key, field]) => wrapVariable(type, key, field, value[key], (
+                {Object.entries(schema.shape).filter(([, field]) => applies(field, value)).map(([key, field]) => wrapVariable(type, key, field, value[key], (
                   <Field
                     key={key}
                     schema={field}

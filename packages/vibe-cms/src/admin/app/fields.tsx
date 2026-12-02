@@ -1,4 +1,5 @@
 import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, GripVerticalIcon, LocateFixedIcon, PlusIcon, Trash2Icon, XIcon, CalendarIcon } from "lucide-react";
+import { applies } from "../../schema/conditions.ts";
 import { MotionConfig, motion, useReducedMotion } from "motion/react";
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { IMPL, loadLazy, type WidgetDescriptor } from "../../descriptor.ts";
@@ -631,7 +632,8 @@ function ObjectControl({ schema, value, onChange, path, issues, readOnly, option
       </Button>
     );
   }
-  const fields = Object.entries(s.shape).filter(([, f]) => unwrap(f).type !== "literal");
+  // A field whose `when` doesn't hold is hidden; its value stays, so turning the condition back on shows it again.
+  const fields = Object.entries(s.shape).filter(([, f]) => unwrap(f).type !== "literal" && applies(f, obj));
   return (
     <div className={cn("flex flex-col gap-5", !bare && "rounded-[16px] elevated p-4")}>
       {fields.map(([key, field]) => (

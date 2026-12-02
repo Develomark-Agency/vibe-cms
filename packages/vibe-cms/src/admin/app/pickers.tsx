@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { applies } from "../../schema/conditions.ts";
 import { chooseStripMetadata } from "./upload-metadata.tsx";
 import { CollapsedPath } from "./collapsed-path.tsx";
 import type { DroppedFile } from "./dropped-files.ts";
@@ -238,7 +239,7 @@ export function AssetControl({ schema, value, onChange, path, issues, readOnly, 
   const ownFocal = usage?.focal as Focal | undefined;
   const defaultFocal = asset.data?.meta.focal;
   const showFocal = Boolean(options.focal && asset.data?.mime.startsWith("image/"));
-  const fieldEntries = Object.entries(s.fields).filter(([key]) => !(key === "focal" && options.focal));
+  const fieldEntries = Object.entries(s.fields).filter(([key, field]) => !(key === "focal" && options.focal) && applies(field, usage));
 
   return (
     <div className="flex flex-col gap-3">

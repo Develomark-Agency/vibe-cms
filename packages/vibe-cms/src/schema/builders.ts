@@ -28,7 +28,8 @@ import type {
   Shape,
   TextOptions,
   TextSchema,
-  UnionSchema
+  UnionSchema,
+  When
 } from "./types.ts";
 import type { CollectionMarker } from "../config.ts";
 import { withStandard } from "./standard.ts";
@@ -41,34 +42,34 @@ export type Infer<S> = S extends CollectionMarker<any, infer O> ? Input<O> : Inp
 export type InferOutput<S> = S extends CollectionMarker<any, infer O> ? Output<O> : Output<S>;
 
 /** A string. `format` checks emails, URLs, slugs or site paths; `unique` (top-level only) is per type and locale. */
-export function text(options: TextOptions = {}): TextSchema {
-  return withStandard({ kind: "field", type: "text", ...options });
+export function text<const O extends TextOptions = {}>(options: O = {} as O): TextSchema & When<O> {
+  return withStandard<TextSchema>({ kind: "field", type: "text", ...options }) as TextSchema & When<O>;
 }
 
 /** A number. `integer` refuses fractions; `step` is the editor's increment. */
-export function number(options: NumberOptions = {}): NumberSchema {
-  return withStandard({ kind: "field", type: "number", ...options });
+export function number<const O extends NumberOptions = {}>(options: O = {} as O): NumberSchema & When<O> {
+  return withStandard<NumberSchema>({ kind: "field", type: "number", ...options }) as NumberSchema & When<O>;
 }
 
 /** True or false: a switch in the editor. */
-export function boolean(options: BooleanOptions = {}): BooleanSchema {
-  return withStandard({ kind: "field", type: "boolean", ...options });
+export function boolean<const O extends BooleanOptions = {}>(options: O = {} as O): BooleanSchema & When<O> {
+  return withStandard<BooleanSchema>({ kind: "field", type: "boolean", ...options }) as BooleanSchema & When<O>;
 }
 
 /** An ISO 8601 string: a date, or a date and time with `time: true`. Queries compare it as a string, and accept `Date`. */
-export function date(options: DateOptions = {}): DateSchema {
-  return withStandard({ kind: "field", type: "date", ...options });
+export function date<const O extends DateOptions = {}>(options: O = {} as O): DateSchema & When<O> {
+  return withStandard<DateSchema>({ kind: "field", type: "date", ...options }) as DateSchema & When<O>;
 }
 
 /** Exactly one value. Mostly the discriminant of a union member: `kind: v.literal("link")`. */
-export function literal<const V extends Primitive>(value: V, options: FieldOptions<V> = {}): LiteralSchema<V> {
-  return withStandard({ kind: "field", type: "literal", value, ...options });
+export function literal<const V extends Primitive, const O extends FieldOptions<V> = {}>(value: V, options: O = {} as O): LiteralSchema<V> & When<O> {
+  return withStandard<LiteralSchema<V>>({ kind: "field", type: "literal", value, ...options }) as LiteralSchema<V> & When<O>;
 }
 
 // `enum` is reserved, so the builder is exported under that name below.
 /** One of a fixed set of strings, exported as `v.enum`. `labels` sets what the editor shows. */
-function enumeration<const V extends string>(values: readonly V[], options: EnumOptions<V> = {}): EnumSchema<V> {
-  return withStandard({ kind: "field", type: "enum", values, ...options });
+function enumeration<const V extends string, const O extends EnumOptions<V> = {}>(values: readonly V[], options: O = {} as O): EnumSchema<V> & When<O> {
+  return withStandard<EnumSchema<V>>({ kind: "field", type: "enum", values, ...options }) as EnumSchema<V> & When<O>;
 }
 
 export { enumeration as enum };
@@ -79,35 +80,35 @@ export function optional<S extends AnySchema>(inner: S): OptionalSchema<S> {
 }
 
 /** A list of `item`. `min`/`max` count items. */
-export function array<S extends AnySchema>(item: S, options: ArrayOptions<Input<S>> = {}): ArraySchema<S> {
-  return withStandard({ kind: "field", type: "array", item, ...options });
+export function array<S extends AnySchema, const O extends ArrayOptions<Input<S>> = {}>(item: S, options: O = {} as O): ArraySchema<S> & When<O> {
+  return withStandard<ArraySchema<S>>({ kind: "field", type: "array", item, ...options }) as ArraySchema<S> & When<O>;
 }
 
 /**
  * Fields grouped under one key, and the root of every content type. Keys it doesn't declare
  * are dropped on write. See `vibe-cms docs schemas`.
  */
-export function object<S extends Shape>(shape: S, options: FieldOptions<Input<ObjectSchema<S>>> = {}): ObjectSchema<S> {
-  return withStandard({ kind: "field", type: "object", shape, ...options });
+export function object<S extends Shape, const O extends FieldOptions<Input<ObjectSchema<S>>> = {}>(shape: S, options: O = {} as O): ObjectSchema<S> & When<O> {
+  return withStandard<ObjectSchema<S>>({ kind: "field", type: "object", shape, ...options }) as ObjectSchema<S> & When<O>;
 }
 
 /**
  * Any number of keys, each holding a `value`: `v.record(v.union([v.text(), v.number()]))`. For data whose keys
  * aren't known up front, like a formatter's arguments. The editor has no control of its own for it.
  */
-export function record<S extends AnySchema>(value: S, options: RecordOptions<Input<S>> = {}): RecordSchema<S> {
-  return withStandard({ kind: "field", type: "record", value, ...options });
+export function record<S extends AnySchema, const O extends RecordOptions<Input<S>> = {}>(value: S, options: O = {} as O): RecordSchema<S> & When<O> {
+  return withStandard<RecordSchema<S>>({ kind: "field", type: "record", value, ...options }) as RecordSchema<S> & When<O>;
 }
 
 /**
  * One of several schemas. For objects, give each a `v.literal` discriminant so values (and
  * TypeScript types) can be told apart; the editor shows a type picker.
  */
-export function union<const S extends readonly AnySchema[]>(
+export function union<const S extends readonly AnySchema[], const O extends FieldOptions<Input<S[number]>> = {}>(
   options: S,
-  fieldOptions: FieldOptions<Input<S[number]>> = {}
-): UnionSchema<S> {
-  return withStandard({ kind: "field", type: "union", options, ...fieldOptions });
+  fieldOptions: O = {} as O
+): UnionSchema<S> & When<O> {
+  return withStandard<UnionSchema<S>>({ kind: "field", type: "union", options, ...fieldOptions }) as UnionSchema<S> & When<O>;
 }
 
 /**
@@ -115,8 +116,8 @@ export function union<const S extends readonly AnySchema[]>(
  * (stores `{ type, id }`). Writes check the target exists; queries expand it with `with`.
  * See `vibe-cms docs references`.
  */
-export function ref<const To extends string | undefined = undefined>(to?: To, options: RefOptions = {}): RefSchema<To> {
-  return withStandard<RefSchema<To>>({ kind: "field", type: "ref", ...(to === undefined ? {} : { to }), ...options } as Omit<RefSchema<To>, "~standard">);
+export function ref<const To extends string | undefined = undefined, const O extends RefOptions = {}>(to?: To, options: O = {} as O): RefSchema<To> & When<O> {
+  return withStandard<RefSchema<To>>({ kind: "field", type: "ref", ...(to === undefined ? {} : { to }), ...options } as Omit<RefSchema<To>, "~standard">) as RefSchema<To> & When<O>;
 }
 
 /**
@@ -129,16 +130,16 @@ export function ref<const To extends string | undefined = undefined>(to?: To, op
  * cta: v.object({ label: v.text(), link: v.link({ to: ["page", "service"], external: true }) })
  * ```
  */
-export function link<const To extends string = string, const External extends boolean = false>(
-  options: LinkOptions<To, External> = {}
-): LinkSchema<To, External> {
+export function link<const To extends string = string, const External extends boolean = false, const O extends LinkOptions<To, External> = LinkOptions<To, External>>(
+  options: O & LinkOptions<To, External> = {} as O
+): LinkSchema<To, External> & When<O> {
   const { to, ...rest } = options;
   return withStandard<LinkSchema<To, External>>({
     kind: "field",
     type: "link",
     ...(to === undefined ? {} : { to: [...to] }),
     ...rest
-  } as Omit<LinkSchema<To, External>, "~standard">);
+  } as Omit<LinkSchema<To, External>, "~standard">) as LinkSchema<To, External> & When<O>;
 }
 
 /**
@@ -146,7 +147,7 @@ export function link<const To extends string = string, const External extends bo
  * add `url`, `mime`, `size` and dimensions. The presets in `vibe-cms/media` build on it.
  * See `vibe-cms docs media`.
  */
-export function asset<F extends Shape = {}>(options: AssetOptions<F> = {}): AssetSchema<F> {
+export function asset<F extends Shape = {}, const O extends AssetOptions<F> = AssetOptions<F>>(options: O & AssetOptions<F> = {} as O): AssetSchema<F> & When<O> {
   const { maxSize, fields, ...rest } = options;
   return withStandard<AssetSchema<F>>({
     kind: "field",
@@ -154,7 +155,7 @@ export function asset<F extends Shape = {}>(options: AssetOptions<F> = {}): Asse
     ...rest,
     ...(maxSize === undefined ? {} : { maxSize: parseSize(maxSize) }),
     fields: (fields ?? {}) as F
-  });
+  }) as AssetSchema<F> & When<O>;
 }
 
 const units: Record<string, number> = { b: 1, kb: 1e3, mb: 1e6, gb: 1e9, kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3 };

@@ -26,6 +26,9 @@ export default defineConfig({
         attachment: v.optional(v.asset({ accept: ["application/pdf", "text/*", "video/*", "audio/*"], folder: "posts/files" })),
         tags: v.array(v.text()),
         layout: v.enum(["default", "wide"]),
+        // Shown, checked and published only while the post is featured.
+        featured: v.optional(v.boolean({ label: "Featured" })),
+        featuredNote: v.text({ label: "Why it's featured", min: 1, when: { featured: true } }),
         body: richText(),
         // Kept up to date by the views plugin on every write.
         readingMinutes: v.optional(v.number({ integer: true, label: "Reading time (minutes)", readOnly: true })),

@@ -19,6 +19,7 @@ import type {
   UnionSchema
 } from "../schema/types.ts";
 import { findReferences, hasLinks, isAssetValue, isRecord, mapLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type Issue } from "../schema/validate.ts";
+import { describeCondition, inactiveFields, stripInactive } from "../schema/conditions.ts";
 import { documentLink, isExternalHref, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../links.ts";
 import type { Session, WriteAction } from "../server/index.ts";
 import { analyzeImage, extensionFor, mimeFor, mimeMatches } from "./analyze.ts";
@@ -421,6 +422,28 @@ interface UseSource {
   published: string | null,
   /** JSON array of the branches' `data`. */
   branches: string
+}
+
+/**
+ * Notes for a write that set fields whose `when` doesn't hold (changed them from the copy it started from): they're
+ * kept in the draft, but not checked or published. The editor hides them, so only agents and API writes get these.
+ */
+function ignoredWrites(schema: ObjectSchema, previous: DocumentData, doc: DocumentData): Issue[] {
+  return inactiveFields(schema, doc)
+    .filter(field => !deepEqual(valueAtPath(previous, field.path), valueAtPath(doc, field.path)))
+    .map(field => ({
+      path: field.path,
+      message: `Ignored: this field only applies when ${describeCondition(field.condition, field.shape)}. The value is kept in the draft but not checked or published.`
+    }));
+}
+
+function valueAtPath(value: unknown, path: Array<string | number>): unknown {
+  let current = value;
+  for(const key of path) {
+    if(typeof current !== "object" || current === null) return undefined;
+    current = (current as Record<string | number, unknown>)[key];
+  }
+  return current;
 }
 
 function unwrap(schema: AnySchema): AnySchema {
@@ -1136,8 +1159,12 @@ export class Engine {
           })
     ]);
     this.afterWrite({ type: input.type, id, locale, action, valid: issues.length === 0, doc });
-    if(input.publish) return this.publish(input.type, id, locale, { branches: [this.owner] });
-    return { ...(await this.getDocument(input.type, id, locale)), issues };
+    const ignored = ignoredWrites(schema, previous ? JSON.parse(previous) as DocumentData : {}, doc);
+    if(input.publish) {
+      const published = await this.publish(input.type, id, locale, { branches: [this.owner] });
+      return ignored.length ? { ...published, issues: [...published.issues, ...ignored] } : published;
+    }
+    return { ...(await this.getDocument(input.type, id, locale)), issues: [...issues, ...ignored] };
   }
 
   private get ownerName(): string | null {
@@ -1223,7 +1250,8 @@ export class Engine {
       ...await this.checkUnique(schema, type, id, locale, result.value),
       ...this.checkPagePath(type, result.value)
     ];
-    return { doc: result.value, issues };
+    // Fields whose `when` doesn't hold stay in drafts but never reach the live copy.
+    return { doc: action === "publish" ? stripInactive(schema, result.value) : result.value, issues };
   }
 
   /** `unique: true` text fields: no other document of the type has the value in this locale, live or on anyone's branch. */

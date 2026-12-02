@@ -17,6 +17,7 @@ import type {
   JsonObject,
   JsonValue
 } from "./types.ts";
+import { applies } from "./conditions.ts";
 import { isAnchor, isExternalHref, isLinkNode, isLinkValue, linkTarget, normalizeAnchor } from "../links.ts";
 
 /** Keys and array indexes from the document root to a field: `["sessions", 0, "title"]`. */
@@ -213,6 +214,11 @@ function checkShape(shape: Shape, value: unknown, path: Path, issues: Issue[], o
   }
   const out: { [key: string]: unknown } = {};
   for(const [key, field] of Object.entries(shape)) {
+    // A field whose `when` doesn't hold isn't checked; a draft keeps its value, publishing leaves it out.
+    if(!applies(field, value)) {
+      if(value[key] !== undefined && value[key] !== null) out[key] = value[key];
+      continue;
+    }
     const result = check(field, value[key], [...path, key], issues, options);
     if(result !== undefined) out[key] = result;
   }

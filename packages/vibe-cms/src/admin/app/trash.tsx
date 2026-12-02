@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { applies } from "../../schema/conditions.ts";
 import { FileTextIcon, ImageIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -289,7 +290,7 @@ function TrashedDocument({ type, id, documents }: { type: string, id: string, do
       </div>
       <FormValueContext.Provider value={shown.data}>
         <div className="pointer-events-none flex flex-col gap-5 opacity-90">
-          {Object.entries(schema.shape).map(([key, field]) => (
+          {Object.entries(schema.shape).filter(([, field]) => applies(field, shown.data)).map(([key, field]) => (
             <Field key={`${shown.locale}/${key}`} schema={field} name={key} path={[key]} value={shown.data[key]} issues={[]} readOnly doc={{ type, id }} onChange={() => {}} />
           ))}
         </div>

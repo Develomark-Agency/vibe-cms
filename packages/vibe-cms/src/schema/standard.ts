@@ -16,6 +16,7 @@ import type {
   UnionSchema
 } from "./types.ts";
 import { formats, validate } from "./validate.ts";
+import { conditionOf, describeCondition } from "./conditions.ts";
 
 // The Standard Schema and Standard JSON Schema interfaces (https://standardschema.dev), copied as the spec suggests.
 
@@ -184,8 +185,16 @@ function shapeSchema(shape: Shape) {
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for(const [key, field] of Object.entries(shape)) {
-    properties[key] = convert(field);
-    if(field.type !== "optional") required.push(key);
+    const condition = conditionOf(field);
+    if(condition) {
+      // `x-when` is the condition as data; the description says it in words for agents.
+      const json = convert(field);
+      const note = `Only applies when ${describeCondition(condition)}; otherwise it's ignored: not checked and not published.`;
+      properties[key] = { ...json, description: json.description ? `${json.description as string}. ${note}` : note, "x-when": condition };
+    } else {
+      properties[key] = convert(field);
+    }
+    if(field.type !== "optional" && !condition) required.push(key);
   }
   return { type: "object", properties, required, additionalProperties: false };
 }

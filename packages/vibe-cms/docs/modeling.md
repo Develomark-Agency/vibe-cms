@@ -53,7 +53,7 @@ Opening hours typed into the footer, the contact page and the business profile. 
 
 ### Two fields that can contradict each other
 
-`hasPage: false` next to filled-in page content, or `endDate` earlier than `startDate`. The model allows a state that means nothing. Make the second field's existence the first: `page: v.optional(v.object({…}))` is a page when present and not when absent.
+`hasPage: false` next to filled-in page content, or `endDate` earlier than `startDate`. The model allows a state that means nothing. The usual fix is `when`: the page fields apply only when `hasPage` is on (`body: richText({ min: 1, when: { hasPage: true } })`), so they're hidden otherwise, not validated and never published (see Service areas below, and `vibe-cms docs schemas`). When the two cases are genuinely different shapes, make the second field's existence the first instead: `page: v.optional(v.object({…}))` is a page when present and not when absent, or a `v.union` with one variant per case. Rules across fields that `when` can't say, like the dates, belong in a plugin's `content.beforeWrite`.
 
 ### Choice labels copied into components
 
@@ -208,6 +208,27 @@ export async function locationsInState(cms: Cms, state: (typeof STATES)[number])
 ```
 
 Avoids: free-text states; a stored `region` that can disagree with the state (if you need to filter by region, have a plugin fill a `readOnly` field: `vibe-cms docs server-hooks`); `hasPage` next to page content. The location's page exists when `page` does, and its address comes from the `url` template.
+
+### Service areas with or without a page
+
+When the page content is a handful of fields on the same record, a `hasPage` switch with `when` on each page field keeps the data flat and the editor simple.
+
+```ts
+// examples/schemas/src/modeling.ts
+    serviceArea: {
+      url: "/areas/{slug}",
+      schema: v.object({
+        name: v.text({ min: 1 }),
+        slug: v.text({ format: "slug", unique: true, indexed: true }),
+        hasPage: v.boolean({ label: "Has a page" }),
+        heading: v.optional(v.text({ label: "Page heading", when: { hasPage: true } })),
+        body: richText({ label: "Page text", min: 1, when: { hasPage: true } }),
+        faqs: v.array(v.ref("faq"), { label: "FAQs", when: { hasPage: true } })
+      })
+    },
+```
+
+Avoids: a plugin refusing "map-only town with page text" or "page without text"; optional page text that should be required. With `hasPage` off the fields are hidden, their values stay in the draft, and the published copy leaves them out, so queries for a map-only town return no `body` (its type is optional).
 
 ### Team members, testimonials and FAQs
 
