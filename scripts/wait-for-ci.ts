@@ -6,7 +6,7 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dir, "..");
 
-type Run = { databaseId: number; status: string; conclusion: string };
+type Run = { databaseId: number, status: string, conclusion: string };
 
 async function run(cmd: string[], inherit = false) {
   const proc = Bun.spawn(cmd, { cwd: root, stdout: inherit ? "inherit" : "pipe", stderr: inherit ? "inherit" : "pipe" });
@@ -62,7 +62,7 @@ if(import.meta.main) {
   const sha = process.argv[2] ?? (await run(["git", "rev-parse", "HEAD"])).out;
   try {
     await waitForCi(sha);
-  } catch(e) {
+  } catch (e) {
     console.error(`✗ ${(e as Error).message}`);
     process.exit(1);
   }

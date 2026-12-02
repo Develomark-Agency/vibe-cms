@@ -1053,9 +1053,10 @@ export class Engine {
     locale: string,
     action: WriteAction,
     data: unknown,
-    session: Session | null
+    session: Session | null,
+    dryRun = false
   ) {
-    const hookInput = { type, id, locale, action, session: session ?? undefined };
+    const hookInput = { type, id, locale, action, session: session ?? undefined, ...(dryRun ? { dryRun } : {}) };
     const input = { doc: structuredClone((data ?? {}) as DocumentData) };
     await this.state.plugins.transform("content.beforeValidate", hookInput, input);
     // Text is checked as it will read, with the writer's draft variable values filled in. Only documents
@@ -1163,31 +1164,9 @@ export class Engine {
    */
   async publish(type: string, id: string, localeInput?: string, selection: PublishSelection = {}) {
     const locale = this.locale(localeInput);
-    const session = this.writer({ action: "publish", type, locale });
-    const row = await this.getRow(id, locale);
-    if(!row || row.type !== type) throw new HttpError(404, "Document not found");
-    const schema = getSchema(this.config, type);
-    const open = await this.branchRows(id, locale);
-    const chosen = selection.branches ? open.filter(b => selection.branches!.includes(b.owner)) : open;
-    const live = parseCopy(schema, row.published);
-    if(!chosen.length) {
-      if(!live) throw new HttpError(409, "There's nothing to publish");
-      return { ...(await this.getDocument(type, id, locale)), issues: [] };
-    }
-    const result = merge(schema, live, { branches: chosen.map(b => toBranch(schema, b)), ...this.selectionMaps(selection) });
-    if(result.unresolved.length) {
-      throw new HttpError(409, `${this.describeUnresolved(result.unresolved, chosen)} Choose which to publish.`, {
-        conflicts: result.unresolved.map(u => ({ group: u.group, status: u.status, owners: u.changes.map(c => c.owner), paths: u.changes.map(c => c.change.path) }))
-      });
-    }
-    // Hidden and read-only fields aren't anyone's changes; they come from the newest copy, and plugins derive them again.
-    const merged = result.data as DocumentData;
-    const newest = parseCopy(schema, chosen[0]!.data);
-    for(const [key, field] of Object.entries(schema.shape)) {
-      if((field.hidden || field.readOnly || unwrap(field).hidden || unwrap(field).readOnly) && key in newest) merged[key] = newest[key];
-    }
-    const { doc, issues } = await this.prepare(schema, type, id, locale, "publish", merged, session);
-    if(issues.length) throw new HttpError(422, "Fix the highlighted fields before publishing", { issues });
+    const checked = await this.checkPublish(type, id, locale, selection, false);
+    if(checked.nothing) return { ...(await this.getDocument(type, id, locale)), issues: [] };
+    const { session, schema, row, chosen, live, result, doc } = checked;
     assignKeys(schema, doc, () => newId("blk"));
     const data = JSON.stringify(doc);
     const ver = await this.appendVersion(id, locale, data, session);
@@ -1211,6 +1190,46 @@ export class Engine {
     this.afterWrite({ type, id, locale, action: "publish", valid: true, doc });
     const redirect = await this.redirectAfterPublish(type, id, locale, live, doc, selection.redirect === true);
     return { ...(await this.getDocument(type, id, locale)), issues: [], ...(redirect ? { redirect } : {}) };
+  }
+
+  /**
+   * Publishing without storing anything: the merge, `content.beforeValidate` and `content.beforeWrite` (with
+   * `dryRun: true`), validation, `unique` and references, refusing exactly as `publish` would. Writes nothing:
+   * no version, no `content.afterWrite`, no redirect.
+   */
+  async publishDryRun(type: string, id: string, localeInput?: string, selection: PublishSelection = {}): Promise<{ ok: true }> {
+    await this.checkPublish(type, id, this.locale(localeInput), selection, true);
+    return { ok: true };
+  }
+
+  /** Everything `publish` does before storing: permission, the merge, the write pipeline. Only reads. */
+  private async checkPublish(type: string, id: string, locale: string, selection: PublishSelection, dryRun: boolean) {
+    const session = this.writer({ action: "publish", type, locale });
+    const row = await this.getRow(id, locale);
+    if(!row || row.type !== type) throw new HttpError(404, "Document not found");
+    const schema = getSchema(this.config, type);
+    const open = await this.branchRows(id, locale);
+    const chosen = selection.branches ? open.filter(b => selection.branches!.includes(b.owner)) : open;
+    const live = parseCopy(schema, row.published);
+    if(!chosen.length) {
+      if(!live) throw new HttpError(409, "There's nothing to publish");
+      return { nothing: true as const };
+    }
+    const result = merge(schema, live, { branches: chosen.map(b => toBranch(schema, b)), ...this.selectionMaps(selection) });
+    if(result.unresolved.length) {
+      throw new HttpError(409, `${this.describeUnresolved(result.unresolved, chosen)} Choose which to publish.`, {
+        conflicts: result.unresolved.map(u => ({ group: u.group, status: u.status, owners: u.changes.map(c => c.owner), paths: u.changes.map(c => c.change.path) }))
+      });
+    }
+    // Hidden and read-only fields aren't anyone's changes; they come from the newest copy, and plugins derive them again.
+    const merged = result.data as DocumentData;
+    const newest = parseCopy(schema, chosen[0]!.data);
+    for(const [key, field] of Object.entries(schema.shape)) {
+      if((field.hidden || field.readOnly || unwrap(field).hidden || unwrap(field).readOnly) && key in newest) merged[key] = newest[key];
+    }
+    const { doc, issues } = await this.prepare(schema, type, id, locale, "publish", merged, session, dryRun);
+    if(issues.length) throw new HttpError(422, "Fix the highlighted fields before publishing", { issues });
+    return { nothing: false as const, session, schema, row, chosen, live, result, doc };
   }
 
   /**

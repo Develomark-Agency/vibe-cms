@@ -106,7 +106,7 @@ const selection = {
 
 const documentsPublish = base({
   summary: "Publish a document",
-  description: "Merges unpublished changes into a new live version and records it: everyone's by default, or the `branches` (owners) you name, minus the changes in `skip`. Fails with CONFLICT and the `conflicts` when two people changed the same thing differently, or someone changed what's since been published; settle each by its `group` in `resolve`. `documents.changes` lists the changes and groups. Fails with UNPROCESSABLE_CONTENT and the `issues` when the result isn't valid.",
+  description: "Merges unpublished changes into a new live version and records it: everyone's by default, or the `branches` (owners) you name, minus the changes in `skip`. Fails with CONFLICT and the `conflicts` when two people changed the same thing differently, or someone changed what's since been published; settle each by its `group` in `resolve`. `documents.changes` lists the changes and groups. Fails with UNPROCESSABLE_CONTENT and the `issues` when the result isn't valid, or with a plugin's message when it refuses. `dryRun: true` runs all of that without publishing, to check a document would publish.",
   idempotent: true
 })
   .input(z.object({
@@ -114,9 +114,13 @@ const documentsPublish = base({
     id,
     locale,
     redirect: z.boolean().optional().describe("When publishing changes the page's address, also redirect the old address to the new one (`redirects.suggest` shows it)"),
+    dryRun: z.boolean().optional().describe("Run every check publishing runs (the merge, plugin hooks, validation, `unique`, references) without publishing: answers `{ ok: true }` or the error publishing would give, and changes nothing"),
     ...selection
   }))
-  .handler(({ context: { engine }, input }) => engine.publish(input.type, input.id, input.locale, { redirect: input.redirect, branches: input.branches, skip: input.skip, resolve: input.resolve }));
+  .handler(({ context: { engine }, input }): Promise<Awaited<ReturnType<typeof engine.publish>> | { ok: true }> => {
+    const options = { redirect: input.redirect, branches: input.branches, skip: input.skip, resolve: input.resolve };
+    return input.dryRun ? engine.publishDryRun(input.type, input.id, input.locale, options) : engine.publish(input.type, input.id, input.locale, options);
+  });
 
 const documentsChanges = base({
   summary: "List unpublished changes",

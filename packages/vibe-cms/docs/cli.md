@@ -50,6 +50,7 @@ bunx vibe-cms documents create --type post --data '{"title":"Hello","slug":"hell
 bunx vibe-cms documents list --type post --sort -publishedAt --limit 10 --site http://localhost:1337
 bunx vibe-cms assets upload --file ./cover.jpg --folder posts --type post --field cover --site http://localhost:1337
 bunx vibe-cms documents update --type post --id doc_… --data @post.json --site http://localhost:1337
+bunx vibe-cms documents publish --type post --id doc_… --dry-run --site http://localhost:1337   # every check, nothing published
 ```
 
 Flags:

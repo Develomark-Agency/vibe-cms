@@ -300,7 +300,7 @@ describe("the CLI: site tokens and revocation", () => {
       const { access_token: token } = await connectWithTokens({ readOnly });
       const response = await panel("/site-list", { method: "POST", headers: { authorization: `Bearer ${token}` } });
       expect(response.status).toBe(200);
-      const { sites } = await response.json() as { sites: { id: string, url: string, admin: string }[] };
+      const { sites } = await response.json() as { sites: Array<{ id: string, url: string, admin: string }> };
       expect(sites.map(s => s.url)).toContain("https://site-a.test");
       expect(sites.find(s => s.id === a)?.admin).toBeString();
     }

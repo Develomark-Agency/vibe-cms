@@ -77,7 +77,7 @@ How they behave:
 - Call `schema_list`, then `schema_get` for a type, before creating or updating its documents.
 - Writes save to the user's own unpublished copy, never to the live site or anyone else's copy. They save even when invalid and return `issues`; publishing needs a valid document.
 - `documents_update` replaces your copy's fields. Pass `updatedAt` and `baseVer` from `documents_get` as `baseUpdatedAt` and `baseVer`.
-- `documents_publish` merges everyone's unpublished changes. When two people changed the same thing it fails with `CONFLICT`; `documents_changes` shows both sides. See `vibe-cms docs publishing`.
+- `documents_publish` merges everyone's unpublished changes. When two people changed the same thing it fails with `CONFLICT`; `documents_changes` shows both sides. With `dryRun: true` it runs every check (plugin hooks included) without publishing, answering `{ ok: true }` or the error publishing would give: use it to check a document will publish before asking someone to publish it. See `vibe-cms docs publishing`.
 - Media fields take `{ asset: "<id>" }` plus their per-usage fields (like `alt`): upload with `assets_upload` (file as `{ name, type?, base64 }`) first. See `vibe-cms docs media`.
 - References take document IDs (`vibe-cms docs references`); translations take a `locale` (`vibe-cms docs localization`).
 - Deleting moves things to the trash; `trash_purge` and `trash_empty` can't be undone.
