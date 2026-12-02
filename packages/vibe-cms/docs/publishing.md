@@ -48,6 +48,8 @@ In the editor, **Review** (⌘⇧S) saves what's unsaved and opens the review pa
 
 `documents.schedule` takes the same `branches`, `skip` and `resolve`. It merges the selection when you schedule it, so later saves aren't included, and fails while a selected change conflicts, saying which field and who changed it ("Title was changed differently by Sam and you."). Publishing refuses the same way.
 
+Reordering an `ordered: true` collection (`documents.reorder`, or dragging in the editor's list) isn't part of any of this: the order isn't content, so a move is live at once, adds no unpublished changes to the documents it touches, and leaves everyone's edits alone (`vibe-cms docs config`).
+
 A scheduled publish shows as a banner above the editor's form: when, which fields it carries (it was captured when you scheduled it), a note when it will also redirect the page's old address, and a warning when anyone has saved edits since that aren't in it. *Change…* opens the review page on the schedule, and *Cancel schedule* removes it. Unpublishing, now or at a time, is **Unpublish…** in the editor's ⋯ menu.
 
 ## Seeing what's pending

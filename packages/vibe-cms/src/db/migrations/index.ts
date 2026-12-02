@@ -86,5 +86,12 @@ export const migrations: Migration[] = [
     statements: [
       "ALTER TABLE `vibe_redirects` ADD `paused_by` text;"
     ]
+  },
+  {
+    tag: "0008_secret_lady_ursula",
+    statements: [
+      "ALTER TABLE `vibe_documents` ADD `position` text;",
+      "CREATE INDEX IF NOT EXISTS `vibe_documents_position` ON `vibe_documents` (`type`,`position`);"
+    ]
   }
 ];

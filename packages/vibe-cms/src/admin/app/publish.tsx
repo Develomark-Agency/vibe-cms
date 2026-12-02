@@ -228,6 +228,8 @@ export function ReviewPage({ type, id }: { type: string, id: string }) {
       if(made && runAt) cms.toast(`${made.from} will redirect to ${made.to} when it publishes`, { type: "success" });
       else if(made?.created) cms.toast(`Redirecting ${made.from} to ${made.to}`, { type: "success" });
       else if(made?.reason) cms.toast(`No redirect added: ${made.reason}`, { type: "info" });
+      // Links to a section this page no longer has: published anyway, but say which.
+      for(const warning of (result as { warnings?: string[] }).warnings ?? []) cms.toast(warning, { type: "error" });
       onOpenChange(false);
     } catch (failure) {
       // Someone saved or published meanwhile: show the changes as they are now.

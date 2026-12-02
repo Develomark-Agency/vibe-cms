@@ -37,8 +37,10 @@ export default defineConfig({
         }))
       })
     },
+    // Editors drag authors into order in the editor; the homepage lists them in that order.
     author: {
       icon: "user-round",
+      ordered: true,
       schema: v.object({
         name: v.text({ min: 1 }),
         email: v.optional(v.text({ format: "email" })),

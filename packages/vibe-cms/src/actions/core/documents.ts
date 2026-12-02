@@ -9,7 +9,7 @@ const data = z.record(z.string(), z.unknown()).describe("The document's fields. 
 
 const documentsList = base({
   summary: "List documents",
-  description: "Documents of one type, unpublished ones included, as you'd edit them (your changes, else live), newest first unless sorted. `search` is full-text (each word matches as a prefix); with it, `total` counts matches, `all` counts the type, and `excerpts` maps document IDs to where the body matched.",
+  description: "Documents of one type, unpublished ones included, as you'd edit them (your changes, else live), newest first unless sorted (ordered collections: in their order). `search` is full-text (each word matches as a prefix); with it, `total` counts matches, `all` counts the type, and `excerpts` maps document IDs to where the body matched.",
   readOnly: true
 })
   .input(z.object({
@@ -262,6 +262,19 @@ const documentsUnschedule = base({
   }))
   .handler(({ context: { engine }, input }) => engine.cancelSchedule(input.type, input.id, input.locale, input.action));
 
+const documentsReorder = base({
+  summary: "Reorder a document",
+  description: "In an `ordered: true` collection, moves a document to just before or just after another: give exactly one of `before` and `after`. The order is live at once and is its own change: it creates no unpublished changes and doesn't touch anyone's edits. Needs permission to publish the type. Answers the document's neighbours after the move.",
+  idempotent: true
+})
+  .input(z.object({
+    type,
+    id,
+    before: z.string().optional().describe("ID of the document it goes just before"),
+    after: z.string().optional().describe("ID of the document it goes just after")
+  }))
+  .handler(({ context: { engine }, input }) => engine.reorder(input.type, input.id, { before: input.before, after: input.after }));
+
 const documentsPurgeUnknown = base({
   summary: "Purge documents of removed content types",
   description: "Documents whose content type is no longer in the site's config can't be reached anywhere else, but they're still exported, and an import into a site without the type refuses them. Lists them per type, live and trashed; unless `dryRun`, deletes them permanently with their versions, branches and schedules. `type` limits it to one removed type. Needs `manageTrash`. Can't be undone.",
@@ -281,6 +294,7 @@ export const documents = router({
   create: documentsCreate,
   update: documentsUpdate,
   delete: documentsDelete,
+  reorder: documentsReorder,
   publish: documentsPublish,
   changes: documentsChanges,
   pending: documentsPending,

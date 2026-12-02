@@ -68,6 +68,11 @@ function buttons(list: Of<"hero">["buttons"]): SafeHtml {
   return html`<div class="vb-buttons">${field.entries(list).map(([b, attr]) => html`<a class="vb-button vb-button--${b.style}" href="${url(b.href)}"${mark(attr("label"))}>${b.label}</a>`)}</div>`;
 }
 
+/** ` id="…"` for a block with a Section ID, so links to `#id` jump to it; nothing otherwise. */
+function id(block: { anchor?: string }): SafeHtml {
+  return raw(block.anchor ? ` id="${escape(block.anchor)}"` : "");
+}
+
 /** The blocks' own stylesheet goes to two columns from 40rem, whatever the site's breakpoints are. */
 const BLOCK_BREAKPOINTS = { wide: 640 };
 
@@ -91,7 +96,7 @@ function embedUrl(link: string): string | null {
  * `vibe-cms/blocks/styles.css` gives them a neutral default look.
  */
 export const builtInRenderers: { [T in BuiltInType]: HtmlComponent<Of<T>> } = {
-  hero: b => html`<section class="vb-block vb-hero vb-hero--${b.align}">
+  hero: b => html`<section class="vb-block vb-hero vb-hero--${b.align}"${id(b)}>
   <div class="vb-hero__content">
     ${b.eyebrow && html`<p class="vb-eyebrow"${mark(field(b, "eyebrow"))}>${b.eyebrow}</p>`}
     <h1${mark(field(b, "heading"))}>${b.heading}</h1>
@@ -100,15 +105,15 @@ export const builtInRenderers: { [T in BuiltInType]: HtmlComponent<Of<T>> } = {
   </div>
   ${b.image && html`<div class="vb-hero__media">${img(b.image, { base: "100vw", wide: "50vw" })}</div>`}
 </section>`,
-  text: (b, context) => html`<div class="vb-block vb-text"${mark(field(b, "body"))}>${raw(renderRichText(b.body, { linkTo: context.linkTo }))}</div>`,
-  image: b => html`<figure class="vb-block vb-image vb-image--${b.width}">${img(b.image)}${b.caption && html`<figcaption${mark(field(b, "caption"))}>${b.caption}</figcaption>`}</figure>`,
-  gallery: b => html`<div class="vb-block vb-gallery vb-gallery--${b.columns}">${b.images.map(image => html`<figure>${img(image, { base: "50vw", wide: `${Math.round(100 / Number(b.columns))}vw` })}</figure>`)}</div>`,
-  cta: b => html`<section class="vb-block vb-cta">
+  text: (b, context) => html`<div class="vb-block vb-text"${id(b)}${mark(field(b, "body"))}>${raw(renderRichText(b.body, { linkTo: context.linkTo }))}</div>`,
+  image: b => html`<figure class="vb-block vb-image vb-image--${b.width}"${id(b)}>${img(b.image)}${b.caption && html`<figcaption${mark(field(b, "caption"))}>${b.caption}</figcaption>`}</figure>`,
+  gallery: b => html`<div class="vb-block vb-gallery vb-gallery--${b.columns}"${id(b)}>${b.images.map(image => html`<figure>${img(image, { base: "50vw", wide: `${Math.round(100 / Number(b.columns))}vw` })}</figure>`)}</div>`,
+  cta: b => html`<section class="vb-block vb-cta"${id(b)}>
   <h2${mark(field(b, "heading"))}>${b.heading}</h2>
   ${b.text && html`<p${mark(field(b, "text"))}>${b.text}</p>`}
   ${buttons(b.buttons)}
 </section>`,
-  quote: b => html`<figure class="vb-block vb-quote">
+  quote: b => html`<figure class="vb-block vb-quote"${id(b)}>
   <blockquote${mark(field(b, "quote"))}><p>${b.quote}</p></blockquote>
   ${b.attribution && html`<figcaption${mark(field(b, "attribution"))}>${b.attribution}${b.role && html`<span${mark(field(b, "role"))}>, ${b.role}</span>`}</figcaption>`}
 </figure>`,
@@ -117,10 +122,10 @@ export const builtInRenderers: { [T in BuiltInType]: HtmlComponent<Of<T>> } = {
     const player = embed
       ? html`<div class="vb-video__frame"${mark(field(b, "url"))}><iframe src="${embed}" title="${b.caption ?? "Video"}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`
       : html`<video src="${url(b.url)}" controls preload="metadata"${mark(field(b, "url"))}></video>`;
-    return html`<figure class="vb-block vb-video">${player}${b.caption && html`<figcaption${mark(field(b, "caption"))}>${b.caption}</figcaption>`}</figure>`;
+    return html`<figure class="vb-block vb-video"${id(b)}>${player}${b.caption && html`<figcaption${mark(field(b, "caption"))}>${b.caption}</figcaption>`}</figure>`;
   },
   // <details> opens and closes without any JavaScript.
-  faq: b => html`<section class="vb-block vb-faq">
+  faq: b => html`<section class="vb-block vb-faq"${id(b)}>
   ${b.heading && html`<h2${mark(field(b, "heading"))}>${b.heading}</h2>`}
   ${field.entries(b.items).map(([item, attr]) => html`<details${mark(attr())}><summary${mark(attr("question"))}>${item.question}</summary><p${mark(attr("answer"))}>${item.answer}</p></details>`)}
 </section>`,

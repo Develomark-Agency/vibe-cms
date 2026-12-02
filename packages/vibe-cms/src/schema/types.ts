@@ -90,7 +90,12 @@ export interface TextOptions extends FieldOptions<string> {
 }
 
 export interface TextSchema extends BaseSchema<string>, Omit<TextOptions, "widget" | "label" | "description"> {
-  type: "text"
+  type: "text",
+  /**
+   * Set by `defineBlock({ anchor })` on a block's Section ID field: the ID the block gets when none is
+   * typed, or `true` for a block whose ID has no default. Not an option of `v.text()`.
+   */
+  section?: string | true
 }
 
 export interface NumberOptions extends FieldOptions<number> {
@@ -199,6 +204,16 @@ export type Shape = Record<string, AnySchema>;
 export interface ObjectSchema<S extends Shape = Shape> extends BaseSchema<ShapeInput<S>, ShapeOutput<S>> {
   type: "object",
   shape: S
+}
+
+/**
+ * A block's Section ID field, added by `defineBlock({ anchor })`: optional to store, and returned by queries
+ * with the block's default filled in, so `HasDefault` blocks always come back with one.
+ */
+export interface SectionIdSchema<HasDefault extends boolean = boolean>
+  extends BaseSchema<string | undefined, HasDefault extends true ? string : string | undefined> {
+  type: "optional",
+  inner: TextSchema
 }
 
 export interface UnionSchema<S extends readonly AnySchema[] = readonly AnySchema[]>
@@ -323,11 +338,16 @@ export type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
 type OptionalKeys<S extends Shape> = { [K in keyof S]: S[K] extends OptionalSchema<any> | { when: Condition } ? K : never }[keyof S];
 type RequiredKeys<S extends Shape> = Exclude<keyof S, OptionalKeys<S>>;
+// An optional field whose query result is never missing (a Section ID with a default) is required in the output.
+type OutputOptionalKeys<S extends Shape> = {
+  [K in keyof S]: S[K] extends { when: Condition } ? K : S[K] extends OptionalSchema<any> ? (undefined extends Output<S[K]> ? K : never) : never
+}[keyof S];
+type OutputRequiredKeys<S extends Shape> = Exclude<keyof S, OutputOptionalKeys<S>>;
 
 export type ShapeInput<S extends Shape> = Simplify<
   { [K in RequiredKeys<S>]: Input<S[K]> } & { [K in OptionalKeys<S>]?: Input<S[K]> }
 >;
 
 export type ShapeOutput<S extends Shape> = Simplify<
-  { [K in RequiredKeys<S>]: Output<S[K]> } & { [K in OptionalKeys<S>]?: Output<S[K]> }
+  { [K in OutputRequiredKeys<S>]: Output<S[K]> } & { [K in OutputOptionalKeys<S>]?: Output<S[K]> }
 >;

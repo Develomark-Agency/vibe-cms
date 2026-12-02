@@ -5,8 +5,12 @@ const metaColumns: Record<string, string> = {
   id: "id",
   $updatedAt: "updated_at",
   $createdAt: "created_at",
-  $publishedAt: "published_at"
+  $publishedAt: "published_at",
+  $order: "position"
 };
+
+/** Meta columns holding times, which take ISO strings. */
+const timeColumns = new Set(["$updatedAt", "$createdAt", "$publishedAt"]);
 
 /** `["seo", "description"]` → `'$."seo"."description"'`, literal so expression indexes match. */
 export function jsonPath(path: readonly string[]): string {
@@ -21,7 +25,7 @@ export function jsonPath(path: readonly string[]): string {
 
 function bindable(value: unknown, path: readonly string[]): unknown {
   if(typeof value === "boolean") return value ? 1 : 0;
-  if(path.length === 1 && path[0] !== "id" && metaColumns[path[0]!] && typeof value === "string") {
+  if(path.length === 1 && timeColumns.has(path[0]!) && typeof value === "string") {
     return Date.parse(value);
   }
   return value;
@@ -104,6 +108,11 @@ export class SqlBuilder {
 
   orderBy(orders: readonly Order[] | undefined, fallback: string): string {
     if(!orders?.length) return fallback;
-    return orders.map(o => `${this.column(o.path)} ${o.dir === "desc" ? "DESC" : "ASC"}`).join(", ");
+    return orders.map(o => {
+      const column = this.column(o.path);
+      // Documents without a position (made before the collection was ordered) come last either way, oldest first.
+      if(column === "position") return `c.position IS NULL, c.position ${o.dir === "desc" ? "DESC" : "ASC"}, c.created_at`;
+      return `${column} ${o.dir === "desc" ? "DESC" : "ASC"}`;
+    }).join(", ");
   }
 }

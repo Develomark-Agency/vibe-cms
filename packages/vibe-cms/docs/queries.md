@@ -40,7 +40,7 @@ Results are typed from the schema, including `with` expansions and the `locale` 
 
 | Method | Returns |
 |---|---|
-| `findMany({ where, orderBy, limit, offset, locale, with })` | An array. `limit` defaults to 100, at most 1000. Default order: most recently updated first. |
+| `findMany({ where, orderBy, limit, offset, locale, with })` | An array. `limit` defaults to 100, at most 1000. Default order: most recently updated first, or for an `ordered: true` collection, its order. |
 | `findFirst({ … })` | The first match or `null` |
 | `findById(id, { locale, with })` | The document or `null` |
 | `count({ where, locale })` | A number |
@@ -78,7 +78,7 @@ export async function filters(cms: Cms<typeof fields>) {
 | `and(...)`, `or(...)`, `not(cond)` | Combine. `and`/`or` skip `undefined` and `false`, so `and(cond, input && eq(...))` works. |
 | `search(text)` | The text anywhere in the document's JSON (a `LIKE` over all of it, keys included) |
 
-`orderBy` takes `asc(col)` / `desc(col)`, several for tie-breaks. `meta.updatedAt`, `meta.createdAt` and `meta.publishedAt` sort by document metadata. Mark fields you filter or sort on often with `indexed: true` (`vibe-cms docs schemas`).
+`orderBy` takes `asc(col)` / `desc(col)`, several for tie-breaks. `meta.updatedAt`, `meta.createdAt` and `meta.publishedAt` sort by document metadata. Every collection has `$order`, the order editors drag an `ordered: true` collection into: `orderBy: [asc(category.$order)]` (`vibe-cms docs config`); documents without a place come last. Mark fields you filter or sort on often with `indexed: true` (`vibe-cms docs schemas`).
 
 ## Results
 

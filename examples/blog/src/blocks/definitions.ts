@@ -14,6 +14,8 @@ export const Testimonial = defineBlock({
   label: "Testimonial",
   icon: "message-square",
   description: "A customer quote with their name and photo",
+  // A page often has several, so no default ID: editors name the one a link should jump to.
+  anchor: true,
   fields: {
     quote: v.text({ min: 1, multiline: true, max: 400 }),
     name: v.text({ min: 1, max: 80 }),
@@ -28,6 +30,8 @@ export const Features = defineBlock({
   label: "Feature grid",
   icon: "layers",
   description: "A heading over a grid of short features",
+  // Links can jump to it as /page#features; editors can rename it in the block's Section ID field.
+  anchor: "features",
   fields: {
     heading: v.optional(v.text({ max: 120 })),
     items: v.array(
@@ -43,6 +47,7 @@ export const Pricing = defineBlock({
   label: "Pricing",
   icon: "tag",
   description: "Plans with a monthly/yearly switch",
+  anchor: "pricing",
   fields: {
     heading: v.optional(v.text({ max: 120 })),
     plans: v.array(

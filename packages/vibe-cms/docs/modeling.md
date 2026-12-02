@@ -14,13 +14,15 @@ A good model has one place for each fact. Editors change a fact in that place, a
 | A relationship the page renders as data (a post's author, a service's category) | `v.ref()`. |
 | A fixed set of choices the code relies on (a state, a status, a day of the week) | `v.enum` with `labels`, defined once and shared. |
 | A set of choices editors manage (categories, tags, locations) | A collection, referenced with `v.ref()`. |
-| Editor-controlled order | A `v.array(v.ref(...))` list on the owner: a singleton, or the parent document. Never a number field. |
+| Editor-controlled order of a whole collection (categories, team members, FAQs) | `ordered: true` on the collection: editors drag its documents into order, and that's how `findMany` returns them. Never a number field. |
+| Editor-controlled order within one parent (a category's services, a menu's items) | A `v.array(v.ref(...))` list on the owner: the parent document, or a singleton. |
 | A value repeated across content (phone, prices, rating) | A variable (`vibe-cms docs variables`). |
 | A value worked out from other fields | Don't store it. Work it out where it's used, or keep it in a `readOnly` field that a plugin fills. |
 | Contact details, socials, hours, payment methods | One settings singleton, structured: an object per address, a list of objects per set of hours. Not one free-text box. |
 | Copy the site shows (headlines, button labels, the brand name) | Content or settings. Not strings in components. |
 | One thing that exists once (navigation, footer, business profile) | A collection with `singleton: true`. |
 | A page editors compose and give a URL | The one `pageSchema()` collection (`vibe-cms docs blocks`). |
+| A section of a page links jump to (`/services/packing#estimate`) | `defineBlock({ anchor: "estimate" })` on the block, or `anchor: true` for one with no default ID (`vibe-cms docs blocks`). Never an `anchor` text field of your own. |
 | Anything with a URL that isn't a page (service, post, location) | A collection with a `url` template, so redirects know where it lives. |
 
 ## Anti-patterns
@@ -35,9 +37,17 @@ Each of these has been built, shipped and migrated away from. What goes wrong co
 
 `v.union([v.object({ kind: v.literal("page"), page: v.ref("page") }), v.object({ kind: v.literal("external"), url: v.text() })])`, plus a loader that queries every page, service and post to map IDs to paths. It can't be limited to some collections without one variant each, the editor shows it as a form (a kind dropdown, then a picker or a text box), and every site rewrites the loader. `v.link({ to: ["page", "service"], external: true })` is one field with one picker, and comes back with its address. Seed scripts turn paths into links with `cms.linkFor("/services/cleaning")`.
 
+### Section IDs as a field of your own
+
+An `anchor: v.optional(v.text({ format: "slug" }))` on every block, a table of default IDs per block type and a helper each component calls to pick one, a plugin refusing pages where two blocks share an ID, and a free-text section on links. A typo or a renamed section silently breaks the jump. Declare `anchor` on `defineBlock` instead: the block gets a Section ID field with its default, components receive the ID as `anchor`, duplicate IDs can't be published, links choose from the page's real sections, and renaming a linked section warns the editor (`vibe-cms docs blocks`).
+
+Existing blocks with their own `anchor` field keep working while you move them over: links can still choose their IDs, and they aren't checked for duplicates or filled in. Moving a block to `defineBlock({ anchor })` keeps its stored IDs, since the Section ID field has the same key; drop your own field from `fields` when you do.
+
 ### Hand-typed order numbers
 
-`order: v.number()`, with editors typing 1, 2, 3. Numbers collide, leave gaps and need renumbering when something is inserted. Let the owner hold the order: a category has `services: v.array(v.ref("service"))`, a navigation singleton has `items`. The list is the order, and `with` returns the items in it.
+`order: v.number()`, with editors typing 1, 2, 3. Numbers collide, leave gaps and need renumbering when something is inserted. To order a whole collection, set `ordered: true` on it: editors drag its documents into order in the editor, new ones go to the end, and `findMany` returns them in that order (`vibe-cms docs config`). To order things within one parent, let the owner hold the order: a category has `services: v.array(v.ref("service"))`, a navigation singleton has `items`. The list is the order, and `with` returns the items in it.
+
+A singleton holding a reference list of a whole collection (`categoryOrder: { categories: v.array(v.ref("serviceCategory")) }`) used to stand in for `ordered: true`. It's a separate document editors have to find, and new documents aren't in it until someone adds them. Use `ordered: true` instead.
 
 ### A parent and child guessed from path prefixes, or anything matched by its text
 
@@ -118,13 +128,15 @@ Avoids: hours as one free-text box (they're a list of day, opens and closes, so 
 
 ### Services with categories
 
-A category owns its member list, and so its order. A service doesn't point back at its category: a service belongs to one category, and the category's list is the only place that says so. `exclusive` makes that a rule: a service already in one category's list can't be published in another's, and the picker shows where each one is ("Packing: in Moving"). `unique` keeps a service from being listed twice.
+Categories are dragged into order (`ordered: true`). A category owns its member list, and so its order. A service doesn't point back at its category: a service belongs to one category, and the category's list is the only place that says so. `exclusive` makes that a rule: a service already in one category's list can't be published in another's, and the picker shows where each one is ("Packing: in Moving"). `unique` keeps a service from being listed twice.
 
 ```ts
 // examples/schemas/src/modeling.ts
-    // Services with categories: the category owns its list, so its order is the list's order.
+    // Services with categories: editors drag the categories into order (`ordered: true`), and each
+    // category owns its list of services, so their order within it is the list's order.
     serviceCategory: {
       label: "Service categories",
+      ordered: true,
       schema: v.object({
         name: v.text({ min: 1 }),
         summary: v.optional(v.text({ multiline: true })),
@@ -156,7 +168,7 @@ A category page lists its services in the editors' order, and a service page fin
 }
 
 export async function servicesByCategory(cms: Cms) {
-  // `with` expands the category's references, in the order editors put them in.
+  // Categories come in the order editors dragged them into; `with` expands each one's services in its list's order.
   return cms.query(serviceCategory).findMany({ with: { services: true } });
 }
 
@@ -169,7 +181,7 @@ export async function serviceWithFaqs(cms: Cms, slug: string) {
 }
 ```
 
-Avoids: a `category` text field on the service; an `order` number on both; FAQs typed again on every service (they're one collection, referenced); a plugin that refuses a service two categories list (`exclusive` does it, atomically with the publish).
+Avoids: a `category` text field on the service; an `order` number on both; a singleton listing the categories to order them; FAQs typed again on every service (they're one collection, referenced); a plugin that refuses a service two categories list (`exclusive` does it, atomically with the publish).
 
 ### Locations and service areas
 
@@ -275,6 +287,7 @@ One collection for each, referenced where they're shown.
     // People and proof: one collection each, referenced where shown.
     teamMember: {
       title: "name",
+      ordered: true,
       schema: v.object({ name: v.text(), role: v.text(), photo: v.optional(image()), bio: v.optional(richText()) })
     },
     testimonial: {
@@ -288,13 +301,16 @@ One collection for each, referenced where they're shown.
     },
 ```
 
-A block or page that shows chosen people holds `v.array(v.ref("teamMember"))`, so editors pick and order them there. Pages that show everyone query the collection:
+A block or page that shows chosen people holds `v.array(v.ref("teamMember"))`, so editors pick and order them there. Pages that show everyone query the collection, which is `ordered: true` so editors drag the whole team into order:
 
 ```ts
 // examples/schemas/src/modeling-queries.ts
 }
 
 export async function team(cms: Cms) {
+  // An ordered collection: findMany returns it in the order editors dragged it into.
+  return cms.query(teamMember).findMany();
+}
 ```
 
 Avoids: team members written as a block of text; testimonials copied between pages; FAQs both as a collection and inline arrays; a testimonial's service as a typed name (it's a reference).
@@ -382,7 +398,7 @@ Before you import or seed content, check the model against this guide:
 - Every choice the code relies on is an enum, and every choice editors manage is a collection.
 - Nothing is stored twice, and nothing is stored that can be worked out.
 - No two fields can contradict each other.
-- Order lives in a list on the owner, not in a number field.
+- Order is `ordered: true` for a whole collection, or a list on the owner within one parent; never a number field.
 - Anything repeated across the site is a variable or a settings field.
 - Nothing the site says is hardcoded in a component.
 - Every collection with its own page has a `url` template.

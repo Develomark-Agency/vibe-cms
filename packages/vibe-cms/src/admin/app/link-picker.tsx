@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { linkableTypes } from "../../config.ts";
 import { isExternalHref, isLinkValue, linkTarget, linkTypes, normalizeAnchor, withAnchor } from "../../links.ts";
 import type { LinkSchema, LinkTarget } from "../../schema/types.ts";
-import type { LinkDocument } from "../../handler/engine.ts";
+import type { LinkDocument, LinkSection } from "../../handler/engine.ts";
+import { hasSections } from "../../sections.ts";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command.tsx";
 import { Input } from "../components/ui/input.tsx";
@@ -12,7 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Spinner } from "../components/ui/spinner.tsx";
 import { Tip } from "../components/ui/tooltip.tsx";
 import { cn } from "../lib/utils.ts";
-import { collectionLabel, collectionSettings, useAdmin } from "./context.tsx";
+import { collectionLabel, collectionSchema, collectionSettings, useAdmin } from "./context.tsx";
 import { Delayed } from "./delayed.tsx";
 import { navIcons } from "./icons.ts";
 import { Link } from "./router.tsx";
@@ -270,9 +272,26 @@ export function OpenLinkButton({ link }: { link: LinkPick }) {
   );
 }
 
+/** The sections a link to this document can jump to, from your working copy of it. */
+export function useLinkedSections(target: LinkTarget | undefined, enabled = true) {
+  const { cms, locale } = useAdmin();
+  return useQuery({
+    queryKey: ["link-sections", target?.type, target?.id, locale],
+    enabled: Boolean(target) && enabled,
+    queryFn: async () => (await cms.actions.links.describe({ targets: [target!], locale, sections: true })).documents[0]?.sections ?? [],
+    retry: false
+  });
+}
+
+/** `#estimate`, with its block and heading: how a section reads in the picker. */
+function sectionText(section: LinkSection): string {
+  return `#${section.id} · ${section.title ? `${section.label}: ${section.title}` : section.label}`;
+}
+
 /**
- * The section of the linked page to go to. A free-text ID for now; it gets the target so it can become a
- * picker of the page's sections.
+ * The section of the linked page to go to. For a document whose blocks have Section IDs, a choice of its
+ * sections, by block and ID; a section ID already stored that the page doesn't have stays, marked as missing.
+ * For other documents (pages built from templates), a free-text ID.
  */
 export function LinkSectionInput({ target, value, onChange, readOnly, id }: {
   target: LinkTarget,
@@ -281,8 +300,48 @@ export function LinkSectionInput({ target, value, onChange, readOnly, id }: {
   readOnly?: boolean,
   id?: string
 }) {
+  const { config } = useAdmin();
+  const sectioned = target.type in config.schemas && hasSections(collectionSchema(config, target.type));
+  const sections = useLinkedSections(target, sectioned);
   const [text, setText] = useState(value ?? "");
   useEffect(() => setText(value ?? ""), [value, target.id]);
+  if(sectioned) {
+    const list = sections.data ?? [];
+    const missing = value !== undefined && sections.isSuccess && !list.some(section => section.id === value);
+    const items = [
+      { value: "", label: "Top of the page" },
+      ...list.map(section => ({ value: section.id, label: sectionText(section) })),
+      ...(missing ? [{ value: value!, label: `#${value} · not on this page` }] : [])
+    ];
+    return (
+      <div className="flex flex-col gap-1">
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          <HashIcon className="size-3.5 shrink-0" />
+          <span className="sr-only">Section</span>
+          <Select items={items} value={value ?? ""} onValueChange={next => onChange(next ? String(next) : undefined)} disabled={readOnly}>
+            <SelectTrigger id={id} size="sm" className={cn("w-full min-w-0 justify-between text-xs", missing && "text-destructive")} aria-invalid={missing || undefined}>
+              <SelectValue placeholder="Top of the page" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="">Top of the page</SelectItem>
+              {list.map(section => (
+                <SelectItem key={section.id} value={section.id}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="font-mono text-xs">#{section.id}</span>
+                    <span className="truncate text-muted-foreground">{section.title ? `${section.label}: ${section.title}` : section.label}</span>
+                    {!section.live && <Tip label="Only in unpublished changes so far"><StatusDot status="draft" /></Tip>}
+                  </span>
+                </SelectItem>
+              ))}
+              {missing && <SelectItem value={value!}><span className="font-mono text-xs text-destructive">#{value}</span> <span className="text-destructive">not on this page</span></SelectItem>}
+            </SelectContent>
+          </Select>
+        </label>
+        {missing && <p className="pl-5.5 text-xs text-destructive">The page has no section #{value} any more, so the link goes to the top of the page. Choose one of its sections.</p>}
+        {sections.isSuccess && !list.length && <p className="pl-5.5 text-xs text-muted-foreground">None of this page's blocks has a Section ID yet.</p>}
+      </div>
+    );
+  }
   return (
     <label className="flex items-center gap-2 text-sm text-muted-foreground">
       <HashIcon className="size-3.5 shrink-0" />
