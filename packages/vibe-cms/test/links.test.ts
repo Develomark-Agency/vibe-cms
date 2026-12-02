@@ -46,7 +46,7 @@ describe("the link field", () => {
     for(const href of ["https://example.com/a?b=c#d", "http://example.com", "mailto:hello@example.com", "tel:+1 555 0100", "tel:{{phone}}", "/search"]) {
       expect(validate(field, { href }).issues).toEqual([]);
     }
-    for(const href of ["javascript:alert(1)", "example.com", "//evil.example", "ftp://example.com", "https://"]) {
+    for(const href of ["javascript:alert(1)", "example.com", "//evil.example", "/\\evil.example", "ftp://example.com", "https://"]) {
       expect(validate(field, { href }).issues.map(i => i.path)).toEqual([["href"]]);
     }
     // The URL is checked as it reads once variables are filled in.
@@ -110,6 +110,7 @@ describe("the link field", () => {
 
   test("helpers", () => {
     expect(normalizeAnchor("#pricing")).toBe("pricing");
+    expect(normalizeAnchor(" # pricing ")).toBe("pricing");
     expect(normalizeAnchor("")).toBeUndefined();
     expect(withAnchor("/a", "b")).toBe("/a#b");
     expect(withAnchor("/a", undefined)).toBe("/a");
@@ -150,7 +151,7 @@ describe("config", () => {
 const config = defineConfig({
   locales: ["en", "fr"],
   defaultLocale: "en",
-  variables: { phone: v.text() },
+  variables: { phone: v.text(), site: v.text() },
   collections: {
     page: { title: "title", schema: pageSchema() },
     service: { title: "name", url: "/services/{slug}", schema: v.object({ name: v.text({ min: 1 }), slug: v.text({ format: "slug" }) }) },
@@ -348,6 +349,19 @@ describe("reading links", () => {
     expect((read!.body as RichTextOutput)[0]).toMatchObject({ children: [{ href: "/blog/hello" }] });
   });
 
+  test("a URL that no longer reads as one gives no href: an unchecked draft, or a variable changed since", async () => {
+    expect((await t.action("variables.set", { values: { site: "https://example.com" }, publish: true })).status).toBe(200);
+    expect((await saveSettings({ menu: [{ href: "{{site}}" }] })).status).toBe(200);
+    expect((await t.client().query(settings).findFirst())?.menu?.[0]).toEqual({ href: "https://example.com" });
+    await t.action("variables.set", { values: { site: "javascript:alert(1)" }, publish: true });
+    expect((await t.client().query(settings).findFirst())?.menu?.[0]).toEqual({ href: null });
+
+    // Drafts may be saved invalid; a draft read still never hands out a javascript: URL.
+    await saveSettings({ menu: [{ href: "javascript:alert(2)" }] }, false);
+    const draft = await t.client().query(settings, { drafts: true }).findFirst();
+    expect(draft?.menu?.[0]?.href ?? null).toBeNull();
+  });
+
   test("tel: links fill in variables and lose their spaces", async () => {
     expect((await t.action("variables.set", { values: { phone: "+1 (555) 010-2030" }, publish: true })).status).toBe(200);
     const saved = await saveSettings({ menu: [{ href: "tel:{{phone}}" }] });
@@ -395,6 +409,11 @@ describe("cms.urlOf and cms.linkFor", () => {
     // Unpublished documents only with drafts.
     expect(await cms.linkFor("/services/storage")).toBeNull();
     expect(await cms.linkFor("/services/storage", { drafts: true })).toEqual({ to: { type: "service", id: draft } });
+
+    // An address typed with its characters unescaped finds the document too.
+    const cafe = await create("post", { title: "Café", slug: "café" });
+    expect(await cms.linkFor("/blog/café")).toEqual({ to: { type: "post", id: cafe } });
+    expect(await cms.linkFor("/blog/caf%C3%A9")).toEqual({ to: { type: "post", id: cafe } });
 
     // What linkFor gives is what a link field stores.
     const saved = await saveSettings({ cta: { label: "Packing", href: await cms.linkFor("/services/packing#pricing") } });

@@ -19,7 +19,7 @@ import type {
   UnionSchema
 } from "../schema/types.ts";
 import { findReferences, hasLinks, isAssetValue, isRecord, mapLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type Issue } from "../schema/validate.ts";
-import { documentLink, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../links.ts";
+import { documentLink, isExternalHref, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../links.ts";
 import type { Session, WriteAction } from "../server/index.ts";
 import { analyzeImage, extensionFor, mimeFor, mimeMatches } from "./analyze.ts";
 import { BACKUP_ACCESS_KEY, backupAccess, can, canPlugin, require, requirePlugin, type Permit, type PluginPermit } from "./auth.ts";
@@ -282,6 +282,15 @@ export interface PublishSelection {
 
 /** A document row with the copy this reader edits (`draft`) and whether anyone has unpublished changes. */
 type WorkingRow = DocumentRow & { draft: string | null, pending: number, pending_by: string };
+
+/** A path with its escapes decoded, for comparing addresses written either way. */
+function decodePath(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
 
 /** A link target as a map key. */
 function targetKey(target: LinkTarget): string {
@@ -901,7 +910,9 @@ export class Engine {
         return url ? { ...node, href: withAnchor(url, anchor) } : node;
       }
       if(target) return { to: target, ...(anchor ? { anchor } : {}), href: url ? withAnchor(url, anchor) : null };
-      return { href: typeof value.href === "string" ? outputHref(value.href) : null };
+      // Checked again as it reads now: a draft needn't be valid, and a variable it uses may have changed since.
+      const href = typeof value.href === "string" ? outputHref(value.href) : null;
+      return { href: href !== null && isExternalHref(href) ? href : null };
     }) as Doc);
   }
 
@@ -2940,9 +2951,12 @@ export class Engine {
       `SELECT c.id, ${drafts ? "c.draft" : "c.published"} AS data FROM ${source.sql} c WHERE ${condition} LIMIT ${where ? 20 : 5000}`,
       [...source.params, ...sql.params]);
     const schema = getSchema(this.config, type);
+    // Addresses are compared decoded: `/posts/café` as typed is `/posts/caf%C3%A9` as worked out.
+    const wanted = decodePath(path);
     for(const row of rows) {
       if(!row.data) continue;
-      if(this.documentUrl(type, parseCopy(schema, row.data), row.id, locale) === path) return row.id;
+      const url = this.documentUrl(type, parseCopy(schema, row.data), row.id, locale);
+      if(url !== null && decodePath(url) === wanted) return row.id;
     }
     return null;
   }

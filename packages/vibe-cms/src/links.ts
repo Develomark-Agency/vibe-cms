@@ -5,9 +5,9 @@ import type { AnySchema, LinkSchema, LinkTarget, LiteralSchema, ObjectSchema, Op
 /**
  * What an external link may hold: an `http(s)://` URL, `mailto:`, `tel:`, or a path on the site that no
  * document owns (`/search`). Checked once variables are filled in, so `tel:{{phone}}` passes when the
- * variable holds a number.
+ * variable holds a number. A path can't start `//` or `/\`: browsers read both as another host.
  */
-const EXTERNAL = /^(?:https?:\/\/[^\s/?#]+\S*|mailto:\S+|tel:[^\n]+|\/(?!\/)\S*)$/i;
+const EXTERNAL = /^(?:https?:\/\/[^\s/?#]+\S*|mailto:\S+|tel:[^\n]+|\/(?![/\\])\S*)$/i;
 
 /** Whether an external link's URL is one a link field accepts. */
 export function isExternalHref(href: string): boolean {
@@ -20,7 +20,7 @@ const ANCHOR = /^[^\s#]+$/;
 /** `#pricing` and ` pricing ` → `pricing`; empty → undefined. */
 export function normalizeAnchor(anchor: unknown): string | undefined {
   if(typeof anchor !== "string") return undefined;
-  const trimmed = anchor.trim().replace(/^#/, "");
+  const trimmed = anchor.trim().replace(/^#/, "").trim();
   return trimmed === "" ? undefined : trimmed;
 }
 
