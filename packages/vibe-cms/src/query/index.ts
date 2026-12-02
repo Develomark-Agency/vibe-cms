@@ -180,13 +180,16 @@ export interface QueryArgs {
   offset?: number,
   locale?: string,
   with?: WithSpec,
-  id?: string
+  id?: string,
+  /** `linkFor`: the address to look up. */
+  path?: string
 }
 
 /** A serializable query. Awaiting it runs it through the client that built it. */
 export interface QueryRequest<T = unknown> extends PromiseLike<T> {
   readonly type: string,
-  readonly op: "findMany" | "findFirst" | "findById" | "count",
+  /** `urlOf` and `linkFor` are `cms.urlOf` and `cms.linkFor`; `linkFor`'s `type` is `*`. */
+  readonly op: "findMany" | "findFirst" | "findById" | "count" | "urlOf" | "linkFor",
   readonly args: QueryArgs,
   readonly drafts?: boolean,
   readonly "~result"?: T
@@ -298,6 +301,20 @@ export function createQueryBuilder<Cfg, C extends CollectionMarker>(
   };
 }
 
+/** Options for `cms.urlOf` and `cms.linkFor`. */
+export interface LinkLookupOptions<L extends string = string> {
+  /** One of the site's `locales`; falls back to the default locale per document. */
+  locale?: L,
+  /** Use working copies instead of live ones. Requires an authorized client. */
+  drafts?: boolean
+}
+
+/** A link field's value for a document, as `cms.linkFor` finds it. */
+export interface DocumentLink {
+  to: { type: string, id: string },
+  anchor?: string
+}
+
 /**
  * Typed content reads: `vibe.client(env)` in the Worker, `ctx.cms` in plugins, `createClient({ url })`
  * over HTTP. Read-only; writes go through actions. See `vibe-cms docs queries`.
@@ -305,14 +322,43 @@ export function createQueryBuilder<Cfg, C extends CollectionMarker>(
 export interface QueryClient<Cfg> {
   query<C extends Collection>(collection: C, options?: QueryOptions): QueryBuilder<Cfg, C>,
   /** Runs several queries in one round trip. */
-  batch<const Q extends readonly QueryRequest[]>(queries: Q): Promise<{ [K in keyof Q]: Awaited<Q[K]> }>
+  batch<const Q extends readonly QueryRequest[]>(queries: Q): Promise<{ [K in keyof Q]: Awaited<Q[K]> }>,
+  /**
+   * Where a document lives on the site, from its collection's `url`: `/services/packing`. Null when it isn't
+   * published (or with `drafts`, doesn't exist), or its collection gives no address. See `vibe-cms docs links`.
+   */
+  urlOf(ref: { type: SchemaName<Cfg>, id: string }, options?: LinkLookupOptions<LocaleOf<Cfg>>): QueryRequest<string | null>,
+  /**
+   * The document at an address on the site, as a link field's value: `cms.linkFor("/services/packing#pricing")` →
+   * `{ to: { type: "service", id }, anchor: "pricing" }`. For seed scripts and imports. Null when no document lives
+   * there (store `{ href: path }` instead, or fix the path). See `vibe-cms docs links`.
+   */
+  linkFor(path: string, options?: LinkLookupOptions<LocaleOf<Cfg>>): QueryRequest<DocumentLink | null>
+}
+
+type SchemaName<Cfg> = [keyof SchemasOf<Cfg>] extends [never] ? string : keyof SchemasOf<Cfg> & string;
+
+/** A lazy request for one of the client's own operations (`urlOf`, `linkFor`). */
+function lookup<T>(execute: Executor, type: string, op: "urlOf" | "linkFor", args: QueryArgs, drafts?: boolean): QueryRequest<T> {
+  const query = { type, op, args, ...(drafts ? { drafts: true } : {}) };
+  let promise: Promise<T> | undefined;
+  return {
+    ...query,
+    // oxlint-disable-next-line unicorn/no-thenable
+    then(resolve, reject) {
+      promise ??= execute([query]).then(results => results[0] as T);
+      return promise.then(resolve, reject);
+    }
+  };
 }
 
 /** A query client over any executor, e.g. your own transport. */
 export function createQueryClient<Cfg extends AnyConfig>(execute: Executor): QueryClient<Cfg> {
   return {
     query: (collection, options) => createQueryBuilder(collection, execute, options),
-    batch: async queries => (await execute(queries.map(serializeQuery))) as never
+    batch: async queries => (await execute(queries.map(serializeQuery))) as never,
+    urlOf: (ref, options = {}) => lookup(execute, ref.type, "urlOf", { id: ref.id, ...(options.locale ? { locale: options.locale } : {}) }, options.drafts),
+    linkFor: (path, options = {}) => lookup(execute, "*", "linkFor", { path, ...(options.locale ? { locale: options.locale } : {}) }, options.drafts)
   };
 }
 

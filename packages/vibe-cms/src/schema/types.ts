@@ -191,6 +191,44 @@ export interface RefSchema<To extends string | undefined = string | undefined> e
   indexed?: boolean
 }
 
+/** A link field's target: a document of one of the field's collections. */
+export interface LinkTarget<To extends string = string> {
+  type: To,
+  id: string
+}
+
+/**
+ * What a link field stores: a document on this site (`to`, plus an optional `anchor`, a section ID without
+ * the `#`), or with `external: true` a URL (`href`: `https://`, `mailto:`, `tel:` or a site path).
+ */
+export type LinkValue<To extends string = string, External extends boolean = boolean> =
+  | { to: LinkTarget<To>, anchor?: string }
+  | (true extends External ? { href: string } : never);
+
+/**
+ * A link as queries return it: `href` is the target's address, worked out from its collection's `url`, with
+ * the anchor added. `null` when the document isn't published (or no longer exists) or has no address.
+ */
+export interface ResolvedLink<To extends string = string> {
+  to?: LinkTarget<To>,
+  anchor?: string,
+  href: string | null
+}
+
+export interface LinkOptions<To extends string = string, External extends boolean = false> extends FieldOptions<any> {
+  /** The collections it may point at. Defaults to every collection whose documents have an address (a `url`). */
+  to?: readonly To[],
+  /** Also allow URLs: `https://…`, `mailto:…`, `tel:…` (variables work: `tel:{{phone}}`) and site paths like `/search`. */
+  external?: External
+}
+
+export interface LinkSchema<To extends string = string, External extends boolean = boolean>
+  extends BaseSchema<LinkValue<To, External>, ResolvedLink<To>> {
+  type: "link",
+  to?: readonly To[],
+  external?: boolean
+}
+
 /** What's known about a file: image dimensions, plus whatever `media.analyze` plugins report. */
 export interface AssetMeta {
   width?: number,

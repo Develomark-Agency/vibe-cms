@@ -77,7 +77,7 @@ function isSystemField(schema: AnySchema): boolean {
   return Boolean(schema.hidden || schema.readOnly || unwrap(schema).hidden || unwrap(schema).readOnly);
 }
 
-const SIMPLE = new Set(["text", "number", "boolean", "date", "enum", "literal", "ref", "asset"]);
+const SIMPLE = new Set(["text", "number", "boolean", "date", "enum", "literal", "ref", "asset", "link"]);
 
 function detailOf(schema: AnySchema): Detail {
   const s = unwrap(schema);

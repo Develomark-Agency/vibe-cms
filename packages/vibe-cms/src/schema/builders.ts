@@ -12,6 +12,8 @@ import type {
   EnumSchema,
   FieldOptions,
   Input,
+  LinkOptions,
+  LinkSchema,
   LiteralSchema,
   NumberOptions,
   NumberSchema,
@@ -115,6 +117,28 @@ export function union<const S extends readonly AnySchema[]>(
  */
 export function ref<const To extends string | undefined = undefined>(to?: To, options: RefOptions = {}): RefSchema<To> {
   return withStandard<RefSchema<To>>({ kind: "field", type: "ref", ...(to === undefined ? {} : { to }), ...options } as Omit<RefSchema<To>, "~standard">);
+}
+
+/**
+ * A link: to a document on this site, or with `external: true` also to a URL. Stores `{ to: { type, id }, anchor? }`
+ * (or `{ href }`), never a path, so it follows the document when its address changes, and the document can't be
+ * deleted while linked. Queries add `href`, worked out from the target collection's `url`.
+ * See `vibe-cms docs links`.
+ *
+ * ```ts
+ * cta: v.object({ label: v.text(), link: v.link({ to: ["page", "service"], external: true }) })
+ * ```
+ */
+export function link<const To extends string = string, const External extends boolean = false>(
+  options: LinkOptions<To, External> = {}
+): LinkSchema<To, External> {
+  const { to, ...rest } = options;
+  return withStandard<LinkSchema<To, External>>({
+    kind: "field",
+    type: "link",
+    ...(to === undefined ? {} : { to: [...to] }),
+    ...rest
+  } as Omit<LinkSchema<To, External>, "~standard">);
 }
 
 /**

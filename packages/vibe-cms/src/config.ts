@@ -5,6 +5,7 @@ import type {
   ArraySchema,
   AssetSchema,
   Input,
+  LinkSchema,
   ObjectSchema,
   OptionalSchema,
   RefSchema,
@@ -228,15 +229,16 @@ export type AnyConfig = Config<ConfigInput>;
 type Types<C extends ConfigInput> = keyof C["collections"] & string;
 type Locales<C> = C extends { locales: ReadonlyArray<infer L extends string> } ? L : string;
 
-/** Every content type a `v.ref("...")` anywhere in a schema points at. */
+/** Every content type a `v.ref("...")` or `v.link({ to })` anywhere in a schema points at. */
 type RefTargets<S> =
   S extends RefSchema<infer To> ? (To extends string ? To : never)
-    : S extends OptionalSchema<infer I> ? RefTargets<I>
-      : S extends ArraySchema<infer I> ? RefTargets<I>
-        : S extends UnionSchema<infer O> ? RefTargets<O[number]>
-          : S extends AssetSchema<infer F> ? { [K in keyof F]: RefTargets<F[K]> }[keyof F]
-            : S extends ObjectSchema<infer Sh> ? { [K in keyof Sh]: RefTargets<Sh[K]> }[keyof Sh]
-              : never;
+    : S extends LinkSchema<infer To, any> ? (string extends To ? never : To)
+      : S extends OptionalSchema<infer I> ? RefTargets<I>
+        : S extends ArraySchema<infer I> ? RefTargets<I>
+          : S extends UnionSchema<infer O> ? RefTargets<O[number]>
+            : S extends AssetSchema<infer F> ? { [K in keyof F]: RefTargets<F[K]> }[keyof F]
+              : S extends ObjectSchema<infer Sh> ? { [K in keyof Sh]: RefTargets<Sh[K]> }[keyof Sh]
+                : never;
 
 type UnknownRefTargets<C extends ConfigInput> = Exclude<{ [K in Types<C>]: RefTargets<C["collections"][K]["schema"]> }[Types<C>], Types<C>>;
 
@@ -260,7 +262,7 @@ type ConfigChecks<C extends ConfigInput> = {
   collections?: CollectionChecks<C>,
   defaultLocale?: Locales<C>
 } & ([UnknownRefTargets<C>] extends [never] ? {} : {
-  "~error": `v.ref("${UnknownRefTargets<C> & string}") points at a content type that isn't in collections`
+  "~error": `v.ref("${UnknownRefTargets<C> & string}") or v.link({ to: ["${UnknownRefTargets<C> & string}"] }) points at a content type that isn't in collections`
 });
 
 /**
@@ -293,6 +295,7 @@ export function defineConfig<const C extends ConfigInput>(input: C & ConfigCheck
   const first = pageTypes[0];
   const ordered = first ? [first, ...Object.keys(schemas).filter(name => name !== first)] : Object.keys(schemas);
   warnAboutPathFields(input.collections);
+  warnAboutLinkTargets(input.collections, first);
   const locales = input.locales?.length ? input.locales : [input.defaultLocale ?? "en"];
   setBreakpoints(input.media?.breakpoints);
   return {
@@ -319,6 +322,44 @@ function warnAboutPathFields(collections: Record<string, CollectionInput<any>>) 
       console.warn(`vibe-cms: "${name}" has a path field but doesn't use pageSchema(), so it isn't treated as pages and gets no automatic redirects or search-engine hiding. Use pageSchema(), or set \`url\` on the collection.`);
     }
   }
+}
+
+/** Whether a collection's documents have an address on the site: a `url`, a `preview` path, or `pageSchema()`'s `path`. */
+function settingsHaveUrl(settings: Pick<CollectionSettings, "url" | "preview"> | undefined, isPages: boolean): boolean {
+  return Boolean(settings?.url || settings?.preview?.startsWith("/") || isPages);
+}
+
+/** A link field pointing at a collection whose documents have no address would never get an `href`. */
+function warnAboutLinkTargets(collections: Record<string, CollectionInput<any>>, pages: string | undefined) {
+  const targets = new Set<string>();
+  function visit(schema: AnySchema | undefined) {
+    if(!schema) return;
+    switch(schema.type) {
+      case "link": for(const type of (schema as LinkSchema).to ?? []) targets.add(type); return;
+      case "optional": return visit((schema as OptionalSchema).inner);
+      case "array": return visit((schema as ArraySchema).item);
+      case "union": return (schema as UnionSchema).options.forEach(visit);
+      case "object": return Object.values((schema as ObjectSchema).shape).forEach(visit);
+      case "asset": return Object.values((schema as AssetSchema).fields).forEach(visit);
+      case "record": return visit((schema as { value?: AnySchema }).value);
+    }
+  }
+  for(const { schema } of Object.values(collections)) visit(schema);
+  for(const type of targets) {
+    const settings = collections[type];
+    if(settings && !settingsHaveUrl(settings, type === pages)) {
+      console.warn(`vibe-cms: a link field can point at "${type}", but "${type}" documents have no address, so links to them never get an href. Give the collection a \`url\` (vibe-cms docs links).`);
+    }
+  }
+}
+
+/**
+ * The content types whose documents have an address on the site, worked out from their collection's `url` (or
+ * `preview` path, or `pageSchema()`'s `path`): what a link field without `to` may point at.
+ */
+export function linkableTypes(config: Pick<AnyConfig, "schemas" | "collections">): string[] {
+  const pages = pagesType(config);
+  return Object.keys(config.schemas).filter(type => type !== VARIABLES_TYPE && settingsHaveUrl(config.collections?.[type], type === pages));
 }
 
 function createCollection(name: string, schema: ObjectSchema): Collection {
@@ -418,6 +459,7 @@ export function serializeConfig(config: AnyConfig) {
     locales: config.locales,
     defaultLocale: config.defaultLocale,
     ...(pagesType(config) ? { pages: pagesType(config) } : {}),
+    linkable: linkableTypes(config),
     collections: config.collections ?? {},
     schemas,
     plugins: (config.plugins ?? []).map(p => ({ name: p.name, ...(p.permissions ? { permissions: p.permissions } : {}) }))
@@ -430,6 +472,8 @@ export interface SerializedConfig {
   defaultLocale: string,
   /** The content type that holds the site's pages, if it has one. */
   pages?: string,
+  /** The content types whose documents have an address on the site, which link fields can point at. */
+  linkable: string[],
   collections: Record<string, CollectionSettings>,
   schemas: Record<string, ObjectSchema>,
   plugins: Array<{ name: string, permissions?: Record<string, PluginPermission> }>

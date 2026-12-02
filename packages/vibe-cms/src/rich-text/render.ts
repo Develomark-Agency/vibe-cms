@@ -1,13 +1,14 @@
 import { field } from "../preview/index.ts";
 import { img, imgTag } from "../media/img.ts";
-import type { Block, InlineNode, Mark, RichTextDoc, RichTextOutput, TextNode, VariableNode } from "./schema.ts";
+import { normalizeAnchor, withAnchor } from "../links.ts";
+import type { Block, InlineNode, LinkNode, Mark, RichTextDoc, RichTextOutput, TextNode, VariableNode } from "./schema.ts";
 
 export interface RenderOptions {
   /**
-   * URL for a link to another document. Without it, such links render as `#type-id` placeholders
-   * that go nowhere (and warn once in development): look the documents up and build real URLs.
+   * The URL for a link to another document, in place of the `href` queries fill in from the collection's `url`.
+   * Only for addresses the CMS can't work out. A section anchor the link has is added to what it returns.
    */
-  linkTo?: (ref: { type: string, id: string }) => string
+  linkTo?: (ref: { type: string, id: string }) => string | null | undefined
 }
 
 const tags: Record<Mark, string> = { bold: "strong", italic: "em", underline: "u", strike: "s", code: "code" };
@@ -37,11 +38,14 @@ function isDev(): boolean {
   }
 }
 
-/** A document link without `linkTo` renders as `#type-id`: say so once in development, where it's easy to miss. */
-function warnMissingLinkTo(ref: { type: string, id: string }): void {
+/**
+ * A document link without an `href` renders as plain text. That's right for a document that isn't published,
+ * but rich text that didn't come from a query has no `href`s at all: say so once in development.
+ */
+function warnUnresolved(ref: { type: string, id: string }): void {
   if(warned || !isDev()) return;
   warned = true;
-  console.warn(`renderRichText: a link to ${ref.type} ${ref.id} rendered as "#${ref.type}-${ref.id}" because no linkTo option was given. Pass linkTo to turn document links into URLs (vibe-cms docs rich-text).`);
+  console.warn(`renderRichText: a link to ${ref.type} ${ref.id} has no href, so it rendered as plain text. Queries fill it in from the collection's url once the document is published; rich text that didn't come from a query has none (vibe-cms docs links).`);
 }
 
 /** Lets a test see the warning again. */
@@ -49,11 +53,22 @@ export function resetLinkToWarning(): void {
   warned = false;
 }
 
+/** Where a link goes: a document's resolved `href` (or `linkTo`'s answer), or its URL. Undefined: render no link. */
+function linkHref(node: LinkNode, options: RenderOptions): string | undefined {
+  if(!node.to) return safeHref(node.href ?? "#");
+  const own = options.linkTo?.(node.to);
+  if(own) return safeHref(withAnchor(own, normalizeAnchor(node.anchor)));
+  if(node.href) return safeHref(node.href);
+  warnUnresolved(node.to);
+  return undefined;
+}
+
 function inline(nodes: InlineNode[], options: RenderOptions): string {
   return nodes.map(node => {
     if(node.kind === "link") {
-      if(node.to && !options.linkTo) warnMissingLinkTo(node.to);
-      const href = node.to ? (options.linkTo?.(node.to) ?? `#${node.to.type}-${node.to.id}`) : safeHref(node.href ?? "#");
+      const href = linkHref(node, options);
+      // A link to a document that isn't published goes nowhere: keep its text, drop the link.
+      if(href === undefined) return inline(node.children, options);
       const external = /^https?:/i.test(href) ? " rel=\"noopener\"" : "";
       return `<a href="${escape(href)}"${external}>${inline(node.children, options)}</a>`;
     }

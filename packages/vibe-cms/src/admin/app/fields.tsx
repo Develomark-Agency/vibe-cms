@@ -7,6 +7,7 @@ import type {
   ArraySchema,
   DateSchema,
   EnumSchema,
+  LinkSchema,
   LiteralSchema,
   NumberSchema,
   ObjectSchema,
@@ -37,6 +38,7 @@ import { navIcons } from "./icons.ts";
 import { focusPreviewBlock, getPreview, subscribePreview } from "./preview.ts";
 import { getReveal, subscribeReveal } from "./reveal.ts";
 import { AssetControl, RefControl } from "./pickers.tsx";
+import { LinkControl } from "./link-picker.tsx";
 import { Segmented } from "./segmented.tsx";
 import { changeTone, ChangedInside, FieldChangeMarker, useFieldChange } from "./field-changes.tsx";
 import { describeSchema, findVariable, fitsField, isBinding, readsVariables, VARIABLES_TYPE, type VariableInfo } from "../../variables/index.ts";
@@ -300,6 +302,7 @@ function BuiltinControl(props: ControlProps) {
     case "array": return isTagList(props.schema) ? <TagControl {...props} /> : <ArrayControl {...props} />;
     case "union": return <UnionControl {...props} />;
     case "ref": return <RefControl {...props} />;
+    case "link": return <LinkControl schema={props.schema as LinkSchema} value={props.value} onChange={link => props.onChange(link as JsonValue | undefined)} readOnly={props.readOnly} invalid={props.field.errors.length > 0} id={fieldId(props.path)} />;
     case "asset": return <AssetControl {...props} options={{ focal: false }} />;
     default:
       return <p className="text-sm text-muted-foreground">No editor for “{props.schema.type}” fields.</p>;
@@ -740,7 +743,7 @@ function itemSummary(schema: AnySchema, value: unknown, index: number): string {
       .find(v => typeof v === "string" && v.trim());
     if(typeof text === "string") return text;
   }
-  if(inner.type === "ref" || inner.type === "asset") return `Item ${index + 1}`;
+  if(inner.type === "ref" || inner.type === "asset" || inner.type === "link") return `Item ${index + 1}`;
   if(typeof value === "string" || typeof value === "number") return String(value) || `Item ${index + 1}`;
   return `Item ${index + 1}`;
 }
@@ -793,7 +796,7 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
   const item = unwrap(s.item);
   const variants = item.type === "union" ? (item as UnionSchema).options : null;
   const atMax = s.max !== undefined && items.length >= s.max;
-  const simple = ["ref", "asset", "text", "number", "date", "enum"].includes(item.type);
+  const simple = ["ref", "asset", "link", "text", "number", "date", "enum"].includes(item.type);
   // A document's top-level blocks are what the site's <Blocks> renders, in this order.
   const previewing = useSyncExternalStore(subscribePreview, () => getPreview().ready) && variants !== null && path.length === 1;
 

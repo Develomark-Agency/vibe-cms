@@ -27,10 +27,15 @@ export const variable = v.object({
   marks: v.optional(v.array(mark))
 });
 
-/** A link to another document (`to`, checked by the engine) or to a URL (`href`). */
+/**
+ * A link to another document (`to`, checked by the engine, plus an optional `anchor`: a section ID without the `#`)
+ * or to a URL (`href`). Queries fill in `href` for a document link from its collection's `url`, and leave it out
+ * when the document isn't published. See `vibe-cms docs links`.
+ */
 export const link = v.object({
   kind: v.literal("link"),
   to: v.optional(v.ref()),
+  anchor: v.optional(v.text({ variables: false })),
   href: v.optional(v.text()),
   children: v.array(v.union([text, variable]))
 });

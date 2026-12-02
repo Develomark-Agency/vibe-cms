@@ -15,19 +15,20 @@ import {
   Redo2Icon,
   StrikethroughIcon,
   UnderlineIcon,
-  Undo2Icon
+  Undo2Icon,
+  XIcon
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { AdminClient } from "../admin/index.ts";
 import { defineReactWidget } from "../admin/react.tsx";
-import { Button, cn, Input, MediaLibraryDialog, Popover, PopoverContent, PopoverTrigger, Separator, Toggle } from "../admin/ui.ts";
+import { Button, cn, MediaLibraryDialog, Popover, PopoverContent, PopoverTrigger, Separator, Toggle } from "../admin/ui.ts";
+import { LinkSearch, LinkSectionInput, LinkSummary, OpenLinkButton, type LinkPick } from "../admin/app/link-picker.tsx";
 import type { RichEditorOptions } from "./index.ts";
 import { attrsUse, InsertVariableButton, attrsFor, useMentionMenu, VariableNode as VariableExtension } from "../admin/app/variables.tsx";
 import { nodeUse } from "../variables/index.ts";
 import type { Block, InlineNode, Mark, RichTextDoc, TextNode, VariableNode } from "./schema.ts";
 
 /** Internal links are stored as refs; in the editor they ride on the link mark as `vibe:<type>/<id>`. */
-const REF = /^vibe:([\w-]+)\/([\w-]+)$/;
+const REF = /^vibe:([\w-]+)\/([\w-]+)(?:#(.+))?$/;
 
 const ImageBlock = Image.extend({
   addAttributes() {
@@ -55,7 +56,7 @@ function inlineToTiptap(nodes: InlineNode[]): JSONContent[] {
   }
   for(const node of nodes) {
     if(node.kind === "link") {
-      const href = node.to ? `vibe:${node.to.type}/${node.to.id}` : node.href ?? "";
+      const href = node.to ? `vibe:${node.to.type}/${node.to.id}${node.anchor ? `#${node.anchor}` : ""}` : node.href ?? "";
       for(const child of node.children) text(child, [{ type: "link", attrs: { href } }]);
     } else {
       text(node);
@@ -102,8 +103,8 @@ function inlineFromTiptap(nodes: JSONContent[] = []): InlineNode[] {
     const last = out[out.length - 1];
     if(href) {
       const ref = REF.exec(href);
-      const target = ref ? { to: { type: ref[1]!, id: ref[2]! } } : { href };
-      const sameLink = last?.kind === "link" && (ref ? last.to?.id === ref[2] : last.href === href);
+      const target = ref ? { to: { type: ref[1]!, id: ref[2]! }, ...(ref[3] ? { anchor: ref[3] } : {}) } : { href };
+      const sameLink = last?.kind === "link" && (ref ? last.to?.id === ref[2] && (last.anchor ?? "") === (ref[3] ?? "") : !last.to && last.href === href);
       if(sameLink) last.children.push(leaf);
       else out.push({ kind: "link", ...target, children: [leaf] });
     } else if(leaf.kind === "text" && last?.kind === "text" && JSON.stringify(last.marks ?? []) === JSON.stringify(leaf.marks ?? [])) {
@@ -152,71 +153,70 @@ function Tool({ pressed, onClick, label, children, disabled }: { pressed?: boole
   );
 }
 
-function LinkTool({ editor, cms }: { editor: Editor, cms: AdminClient }) {
+/** A link mark's href as a link: `vibe:<type>/<id>#<anchor>` is a document, anything else a URL. */
+function pickFromHref(href: string | undefined): LinkPick | undefined {
+  if(!href) return undefined;
+  const ref = REF.exec(href);
+  if(ref) return { to: { type: ref[1]!, id: ref[2]! }, ...(ref[3] ? { anchor: ref[3] } : {}) };
+  return { href };
+}
+
+/** A link as the editor's link mark holds it. */
+function hrefFromPick(link: LinkPick): string {
+  return "to" in link ? `vibe:${link.to.type}/${link.to.id}${link.anchor ? `#${link.anchor}` : ""}` : link.href;
+}
+
+/** The toolbar's link button: the same picker as link fields, over the selected text. */
+function LinkTool({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
-  const [url, setUrl] = useState("");
-  const [search, setSearch] = useState("");
-  const [results, setResults] = useState<Array<{ type: string, id: string, title: string }>>([]);
   const active = editor.isActive("link");
+  const [current, setCurrent] = useState<LinkPick | undefined>(undefined);
 
   useEffect(() => {
-    if(!open) return;
-    setUrl((editor.getAttributes("link").href as string | undefined) ?? "");
+    if(open) setCurrent(pickFromHref(editor.getAttributes("link").href as string | undefined));
   }, [open]);
 
-  useEffect(() => {
-    if(!open || search.length < 2) return setResults([]);
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      const found = await Promise.all(cms.types.map(async type => {
-        const { docs } = await cms.documents.list(type, { search, limit: 4 });
-        return docs.map(doc => ({
-          type,
-          id: doc.id,
-          title: String(Object.values(doc).find(value => typeof value === "string" && value !== doc.id) ?? doc.id)
-        }));
-      }));
-      if(!cancelled) setResults(found.flat());
-    }, 200);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [search, open]);
-
-  function apply(href: string) {
+  function apply(link: LinkPick | undefined) {
     const chain = editor.chain().focus().extendMarkRange("link");
-    if(href) chain.setLink({ href }).run();
+    if(link) chain.setLink({ href: hrefFromPick(link) }).run();
     else chain.unsetLink().run();
-    setOpen(false);
   }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Toggle size="sm" pressed={active} aria-label="Link" title="Link"><LinkIcon /></Toggle>} />
-      <PopoverContent className="w-80" align="start">
-        <form className="flex gap-2" onSubmit={e => {
-          e.preventDefault();
-          apply(url.trim());
-        }}>
-          <Input value={url.startsWith("vibe:") ? "" : url} onChange={e => setUrl(e.target.value)} placeholder={url.startsWith("vibe:") ? "Linked to a document" : "https://…"} autoFocus />
-          <Button type="submit" size="sm">Apply</Button>
-        </form>
-        <Separator />
-        <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="…or search documents to link" />
-        {results.length > 0 && (
-          <ul className="-mx-1 max-h-48 overflow-y-auto">
-            {results.map(r => (
-              <li key={r.id}>
-                <button type="button" className="flex w-full items-center justify-between gap-2 rounded-[10px] px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={() => apply(`vibe:${r.type}/${r.id}`)}>
-                  <span className="truncate">{r.title}</span>
-                  <span className="text-xs text-muted-foreground">{r.type}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+      <PopoverContent className="w-96 gap-0 p-0" align="start">
+        {current && (
+          <div className="flex flex-col gap-2 border-b p-2">
+            <div className="flex items-center gap-1">
+              <LinkSummary link={current} className="min-w-0 flex-1 px-1 text-sm" />
+              <OpenLinkButton link={current} />
+              <Button variant="ghost" size="icon-sm" aria-label="Remove link" title="Remove link" onClick={() => {
+                apply(undefined);
+                setOpen(false);
+              }}><XIcon /></Button>
+            </div>
+            {"to" in current && (
+              <LinkSectionInput
+                target={current.to}
+                value={current.anchor}
+                onChange={anchor => {
+                  const next = { to: current.to, ...(anchor ? { anchor } : {}) };
+                  setCurrent(next);
+                  editor.chain().extendMarkRange("link").setLink({ href: hrefFromPick(next) }).run();
+                }}
+              />
+            )}
+          </div>
         )}
-        {active && <Button variant="ghost" size="sm" className="w-fit text-destructive" onClick={() => apply("")}>Remove link</Button>}
+        <LinkSearch
+          external
+          placeholder={current ? "Change the link: search pages, or paste a URL…" : undefined}
+          onPick={link => {
+            apply(link);
+            setOpen(false);
+          }}
+        />
       </PopoverContent>
     </Popover>
   );
@@ -323,7 +323,7 @@ export default defineReactWidget<RichTextDoc, RichEditorOptions>(({ value, onCha
           <Tool label="Underline" pressed={state.underline} onClick={() => chain().toggleUnderline().run()}><UnderlineIcon /></Tool>
           <Tool label="Strikethrough" pressed={state.strike} onClick={() => chain().toggleStrike().run()}><StrikethroughIcon /></Tool>
           <Tool label="Code" pressed={state.code} onClick={() => chain().toggleCode().run()}><CodeIcon /></Tool>
-          <LinkTool editor={editor} cms={cms} />
+          <LinkTool editor={editor} />
           {full && (
             <>
               <Separator orientation="vertical" className="mx-1 h-5" />
