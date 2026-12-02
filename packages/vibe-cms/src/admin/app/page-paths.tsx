@@ -15,6 +15,7 @@ import {
   segmentsOf,
   suggestPaths,
   type OwnedPath,
+  type PagePath,
   type PagePaths,
   type PathNode,
   type PathVerdict
@@ -23,18 +24,43 @@ import { Button } from "../components/ui/button.tsx";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog.tsx";
 import { cn } from "../lib/utils.ts";
 import { collectionLabel, useAdmin } from "./context.tsx";
+import type { Issue } from "../../schema/validate.ts";
 
 const EMPTY: PagePaths = { pages: [], owned: [], redirects: [], patterns: [] };
 
 /** Where the site's pages live in the language being edited. Refreshed now and then: others add pages too. */
-export function usePagePaths(): PagePaths {
+export function usePagePaths(enabled = true): PagePaths {
   const { cms, locale } = useAdmin();
   const query = useQuery({
     queryKey: ["page-paths", locale],
     queryFn: () => cms.actions.pages.paths({ locale }),
-    staleTime: 10_000
+    staleTime: 10_000,
+    enabled
   });
   return query.data ?? EMPTY;
+}
+
+/**
+ * The page's `path` problems that block publishing (taken, or another collection's address), as issues
+ * the editor counts with the schema's own. The Path field shows them itself, as you type.
+ */
+export function usePathIssues(enabled: boolean, path: unknown, self: string | null, live: string | null): Issue[] {
+  const { config } = useAdmin();
+  const data = usePagePaths(enabled);
+  return useMemo(() => {
+    if(!enabled || typeof path !== "string") return [];
+    return checkPath({ input: path, data, self, live }).flatMap(verdict => {
+      if(verdict.kind === "taken") return [{ path: ["path"], message: takenText(verdict.page) }];
+      if(verdict.kind === "owned") return [{ path: ["path"], message: ownedText(verdict.owner, type => collectionLabel(config, type)) }];
+      return [];
+    });
+  }, [enabled, path, self, live, data, config]);
+}
+
+function takenText(page: PagePath): string {
+  return page.live
+    ? `“${page.title ?? "Another page"}” already lives at ${page.path}.`
+    : `“${page.title ?? "Another page"}” is going to ${page.path} in someone's unpublished changes.`;
 }
 
 /** The host the site is served at, shown before paths so they read as addresses. */
@@ -152,7 +178,7 @@ const tone = {
 function VerdictText({ verdict }: { verdict: PathVerdict }) {
   const { config } = useAdmin();
   switch(verdict.kind) {
-    case "taken": return <>“{verdict.page.title ?? "Another page"}” {verdict.page.live ? "already lives" : "is going"} at {verdict.page.path}{verdict.page.live ? "" : " in someone's unpublished changes"}.</>;
+    case "taken": return <>{takenText(verdict.page)}</>;
     case "owned": return <>{ownedText(verdict.owner, label => collectionLabel(config, label))}</>;
     case "redirect": return <>A redirect starts here. Publishing pauses it while this page lives here.</>;
     case "covered": return <>The redirect from {verdict.from} sends visitors to {verdict.to}, so they won't see this page.</>;
@@ -280,7 +306,7 @@ export function PathField({ id, value, onChange, readOnly, invalid, self, live, 
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" data-invalid={blocksSaving(verdicts) || undefined}>
       <div className="flex items-start gap-2">
         <div className="relative min-w-0 flex-1">
           <AddressInput
