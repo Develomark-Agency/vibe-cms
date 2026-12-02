@@ -1969,10 +1969,10 @@ export class Engine {
     const otherId = target.before ?? target.after;
     if(!otherId || (target.before && target.after)) throw new HttpError(400, "Give exactly one of `before` and `after`: the document this one goes next to");
     if(otherId === id) throw new HttpError(400, "A document can't move next to itself");
-    // One row per document: they share a position across locales.
+    // One row per document: they share a position across locales. The unpositioned order matches the list's (sql.ts).
     let rows = await all<{ id: string, position: string | null }>(this.db,
-      `SELECT id, MAX(position) AS position, MIN(created_at) AS created_at FROM vibe_documents WHERE type = ? GROUP BY id
-        ORDER BY position IS NULL, position, created_at, id`, [type]);
+      `SELECT id, MAX(position) AS position, MIN(created_at) AS created_at, MIN(rowid) AS seq FROM vibe_documents WHERE type = ? GROUP BY id
+        ORDER BY position IS NULL, position, created_at, seq`, [type]);
     if(!rows.some(row => row.id === id)) throw new HttpError(404, "Document not found");
     if(!rows.some(row => row.id === otherId)) throw new HttpError(404, `No ${type} document "${otherId}" to move next to`);
     const statements = [];

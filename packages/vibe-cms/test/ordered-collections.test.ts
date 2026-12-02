@@ -213,11 +213,32 @@ describe("ordered collections", () => {
     const b = await create("B");
     const c = await create("C");
     t.env.DB.sqlite.query("UPDATE vibe_documents SET position = NULL WHERE id IN (?, ?)").run(b, c);
+    // Made in the same millisecond, as in a bulk import: they keep the order they were made in, not their random ids'.
+    t.env.DB.sqlite.query("UPDATE vibe_documents SET created_at = 1000 WHERE id IN (?, ?)").run(b, c);
     expect(await names()).toEqual(["A", "B", "C"]);
     await t.action("documents.reorder", { type: "category", id: c, before: b });
     expect(await names()).toEqual(["A", "C", "B"]);
     const nulls = t.env.DB.sqlite.query("SELECT count(*) AS n FROM vibe_documents WHERE position IS NULL").get() as { n: number };
     expect(nulls.n).toBe(0);
+  });
+
+  test("the first move numbers documents made in the same millisecond in the order the list shows", async () => {
+    const ids: string[] = [];
+    for(const name of ["A", "B", "C", "D", "E", "F"]) ids.push(await create(name));
+    // Translate the later ones first, so a per-locale created_at or rowid would disagree with the document's own.
+    for(const id of [...ids].reverse()) {
+      await t.action("documents.update", { type: "category", id, locale: "fr", data: { name: `${ids.indexOf(id)} fr` }, publish: true });
+    }
+    t.env.DB.sqlite.query("UPDATE vibe_documents SET position = NULL, created_at = 1000").run();
+    t.env.DB.sqlite.query("UPDATE vibe_documents SET created_at = 900 WHERE locale = 'fr' AND id = ?").run(ids[5]!);
+    // F's French row is oldest, so by MIN(created_at) F comes first in every locale; the rest keep insertion order.
+    const expected = ["F", "A", "B", "C", "D", "E"];
+    expect(await names()).toEqual(expected);
+    const fr = await t.client().query(config.schemas.category).findMany({ locale: "fr" });
+    expect(fr.map(doc => doc.name)).toEqual(["5 fr", "0 fr", "1 fr", "2 fr", "3 fr", "4 fr"]);
+    // Moving F after A should only move F: the others keep the order the list showed.
+    await t.action("documents.reorder", { type: "category", id: ids[5]!, after: ids[0]! });
+    expect(await names()).toEqual(["A", "F", "B", "C", "D", "E"]);
   });
 
   test("refuses collections that aren't ordered, and bad targets", async () => {

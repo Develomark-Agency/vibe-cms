@@ -110,8 +110,13 @@ export class SqlBuilder {
     if(!orders?.length) return fallback;
     return orders.map(o => {
       const column = this.column(o.path);
-      // Documents without a position (made before the collection was ordered) come last either way, oldest first.
-      if(column === "position") return `c.position IS NULL, c.position ${o.dir === "desc" ? "DESC" : "ASC"}, c.created_at`;
+      // Documents without a position (made before the collection was ordered) come last either way, in the order
+      // they were made: per document across locales, then by insertion (rowid) for ones made in the same millisecond.
+      // documents.reorder numbers them in exactly this order, so the editor's first move doesn't scramble them.
+      if(column === "position") {
+        return `c.position IS NULL, c.position ${o.dir === "desc" ? "DESC" : "ASC"}, `
+          + "(SELECT MIN(r.created_at) FROM vibe_documents r WHERE r.id = c.id), (SELECT MIN(r.rowid) FROM vibe_documents r WHERE r.id = c.id)";
+      }
       return `${column} ${o.dir === "desc" ? "DESC" : "ASC"}`;
     }).join(", ");
   }
