@@ -353,9 +353,11 @@
   }
 }
 
-/* Table rows only fade: moving them would overflow the table's scroll container. */
+/* Table rows only fade: moving them would overflow the table's scroll container. Opacity alone, so the
+   animation's fill doesn't hold a transform over the one rows glide by when reordered (reorder.tsx). */
 tbody.stagger > tr {
   --tw-enter-translate-y: 0;
+  animation-name: vibe-fade;
 }
 
 /* Reduced motion: pages cross-fade without moving, and content simply appears. */
