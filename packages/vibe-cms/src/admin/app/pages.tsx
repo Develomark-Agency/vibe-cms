@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, FileTextIcon, PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, ChevronDownIcon, ChevronUpIcon, FileTextIcon, GripVerticalIcon, PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { Button } from "../components/ui/button.tsx";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../components/ui/empty.tsx";
@@ -10,6 +10,7 @@ import { Spinner } from "../components/ui/spinner.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table.tsx";
 import { cn } from "../lib/utils.ts";
 import { Delayed, useArrival } from "./delayed.tsx";
+import { setDragChip } from "./drag-chip.ts";
 import { collectionLabel, collectionSettings, displayUser, documentTitle, formatDate, formatRelative, localeName, titleField, useAdmin } from "./context.tsx";
 import { EditorPage } from "./editor.tsx";
 import { Marked, markTitle } from "./marked.tsx";
@@ -56,8 +57,9 @@ export function ListPage({ type }: { type: string }) {
   useEffect(() => {
     if(!query.trim()) setSearchSort(null);
   }, [query]);
-  const sort = query.trim() ? searchSort ?? "" : params.get("sort") ?? "-$updatedAt";
   const settings = collectionSettings(config, type);
+  // An ordered collection lists in its order unless a column is picked.
+  const sort = query.trim() ? searchSort ?? "" : params.get("sort") ?? (settings.ordered ? "$order" : "-$updatedAt");
   const label = collectionLabel(config, type);
   const titleKey = titleField(config, type);
   const canWrite = session.permissions.types[type]?.write;
@@ -69,6 +71,42 @@ export function ListPage({ type }: { type: string }) {
     placeholderData: keepPreviousData
   });
   const arrival = useArrival(!list.isLoading);
+  const queryClient = useQueryClient();
+  // Dragging works on the collection's own order, unfiltered: what's shown is then what the site gets.
+  const canReorder = Boolean(settings.ordered && session.permissions.types[type]?.publish && sort === "$order" && !query.trim());
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const reorder = useMutation({
+    mutationFn: (move: { id: string, before?: string, after?: string }) => cms.actions.documents.reorder({ type, ...move }),
+    onMutate: async move => {
+      const key = ["documents", type, locale, query, page, sort];
+      await queryClient.cancelQueries({ queryKey: key });
+      const previous = queryClient.getQueryData<typeof list.data>(key);
+      if(previous) {
+        const moved = previous.docs.find(doc => doc.id === move.id)!;
+        const rest = previous.docs.filter(doc => doc.id !== move.id);
+        const at = rest.findIndex(doc => doc.id === (move.before ?? move.after)) + (move.after ? 1 : 0);
+        queryClient.setQueryData(key, { ...previous, docs: [...rest.slice(0, at), moved, ...rest.slice(at)] });
+      }
+      return { key, previous };
+    },
+    onError: (error, _move, context) => {
+      if(context?.previous) queryClient.setQueryData(context.key, context.previous);
+      toast.error((error as Error).message);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["documents", type] })
+  });
+
+  /** Moves the row at `from` to sit at insertion index `to` among the shown rows. */
+  function moveRow(from: number, to: number) {
+    const docs = list.data?.docs ?? [];
+    const id = docs[from]?.id;
+    if(!id || to === from || to === from + 1) return;
+    const others = docs.filter((_, i) => i !== from);
+    const at = to > from ? to - 1 : to;
+    const next = others[at];
+    reorder.mutate(next ? { id, before: next.id } : { id, after: others[at - 1]!.id });
+  }
 
   useEffect(() => {
     document.title = `${label} · ${site.name}`;
@@ -155,6 +193,13 @@ export function ListPage({ type }: { type: string }) {
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent [&_th]:eyebrow [&_th]:h-9">
+                {settings.ordered && (
+                  <TableHead className="w-0 pr-0 pl-2">
+                    <button className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => setParam("sort", null)} title="Back to the collection's order" aria-label="Sort in the collection's order">
+                      #{sort === "$order" && <ArrowDownIcon className="size-3" />}
+                    </button>
+                  </TableHead>
+                )}
                 {titleKey ? <SortHead field={titleKey} className="pl-4">Title</SortHead> : <TableHead className="pl-4">Document</TableHead>}
                 <TableHead>Status</TableHead>
                 {columns.map(c => <TableHead key={c.id}>{c.label}</TableHead>)}
@@ -162,8 +207,64 @@ export function ListPage({ type }: { type: string }) {
               </TableRow>
             </TableHeader>
             <TableBody className="stagger">
-              {list.data!.docs.map((doc, i) => (
-                <TableRow key={doc.id} style={staggerIndex(i)} className="cursor-pointer" onClick={() => navigate(`/content/${type}/${doc.id}`)}>
+              {list.data!.docs.map((doc, i, docs) => (
+                <TableRow
+                  key={doc.id}
+                  style={staggerIndex(i)}
+                  className={cn(
+                    "cursor-pointer",
+                    dragFrom === i && "opacity-40",
+                    // The drop line: above this row, or below the last.
+                    dragFrom !== null && dropAt === i && dropAt !== dragFrom && dropAt !== dragFrom + 1 && "shadow-[inset_0_2px_0_var(--foreground)]",
+                    dragFrom !== null && dropAt === docs.length && i === docs.length - 1 && dragFrom !== i && "shadow-[inset_0_-2px_0_var(--foreground)]"
+                  )}
+                  onClick={() => navigate(`/content/${type}/${doc.id}`)}
+                  onDragOver={canReorder ? event => {
+                    if(dragFrom === null) return;
+                    event.preventDefault();
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setDropAt(event.clientY < rect.top + rect.height / 2 ? i : i + 1);
+                  } : undefined}
+                  onDrop={canReorder ? event => {
+                    if(dragFrom === null || dropAt === null) return;
+                    event.preventDefault();
+                    moveRow(dragFrom, dropAt);
+                    setDragFrom(null);
+                    setDropAt(null);
+                  } : undefined}
+                >
+                  {settings.ordered && (
+                    <TableCell className="w-0 pr-0 pl-2" onClick={e => e.stopPropagation()}>
+                      {canReorder ? (
+                        <span className="flex items-center">
+                          <button
+                            type="button"
+                            draggable
+                            aria-label={`Drag to reorder ${documentTitle(config, type, doc)}`}
+                            title="Drag to reorder"
+                            onDragStart={event => {
+                              setDragFrom(i);
+                              event.dataTransfer.effectAllowed = "move";
+                              event.dataTransfer.setData("application/x-vibe-document", doc.id);
+                              setDragChip(event, documentTitle(config, type, doc));
+                            }}
+                            onDragEnd={() => {
+                              setDragFrom(null);
+                              setDropAt(null);
+                            }}
+                            className="flex size-6 cursor-grab items-center justify-center rounded-[6px] text-muted-foreground/50 hover:bg-foreground/[0.05] hover:text-muted-foreground active:cursor-grabbing"
+                          >
+                            <GripVerticalIcon className="size-3.5" />
+                          </button>
+                          {/* Keyboard and pointer alternatives to dragging, as arrays have. Within the page shown. */}
+                          <Button variant="ghost" size="icon-xs" aria-label={`Move ${documentTitle(config, type, doc)} up`} title="Move up" disabled={i === 0 || reorder.isPending} onClick={() => moveRow(i, i - 1)}><ChevronUpIcon /></Button>
+                          <Button variant="ghost" size="icon-xs" aria-label={`Move ${documentTitle(config, type, doc)} down`} title="Move down" disabled={i === docs.length - 1 || reorder.isPending} onClick={() => moveRow(i, i + 2)}><ChevronDownIcon /></Button>
+                        </span>
+                      ) : (
+                        <span className="px-1 text-xs text-muted-foreground tabular-nums">{page * PAGE + i + 1}</span>
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell className="max-w-0 pl-4 font-medium">
                     <Link to={`/content/${type}/${doc.id}`} className="block truncate" onClick={e => e.stopPropagation()}>
                       {matched ? <Marked text={markTitle(documentTitle(config, type, doc), matched)} /> : documentTitle(config, type, doc)}

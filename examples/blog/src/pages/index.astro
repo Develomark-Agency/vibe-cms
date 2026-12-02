@@ -2,7 +2,7 @@
 import { field } from "vibe-cms/preview";
 import { desc } from "vibe-cms/query";
 import Base from "../layouts/Base.astro";
-import { cms, localeFrom, post } from "../content.ts";
+import { author, cms, localeFrom, post } from "../content.ts";
 
 const locale = localeFrom(Astro.url);
 const posts = await cms.query(post).findMany({
@@ -11,6 +11,8 @@ const posts = await cms.query(post).findMany({
   locale,
   with: { author: true }
 });
+// An ordered collection: findMany returns authors in the order editors dragged them into.
+const authors = await cms.query(author).findMany({ locale });
 ---
 
 <Base>
@@ -27,4 +29,12 @@ const posts = await cms.query(post).findMany({
       {entry.tags.map((tag, i) => <span class="tag" data-vibe-field={field(entry, "tags", i)}>{tag}</span>)}
     </article>
   ))}
+  {authors.length > 0 && (
+    <section>
+      <h2>Writers</h2>
+      <ul class="writers">
+        {authors.map(entry => <li data-vibe-field={field(entry, "name")}>{entry.name}</li>)}
+      </ul>
+    </section>
+  )}
 </Base>

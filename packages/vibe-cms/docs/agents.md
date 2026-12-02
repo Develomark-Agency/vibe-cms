@@ -66,7 +66,7 @@ One tool per action, with dots as underscores: `documents.publish` → `document
 | Group | Tools |
 |---|---|
 | Schema | `schema_list`, `schema_get` (a content type's fields as JSON Schema: what `data` must look like) |
-| Documents | `documents_list`, `documents_get`, `documents_create`, `documents_update`, `documents_delete`, `documents_publish`, `documents_changes`, `documents_pending`, `documents_discardChanges`, `documents_unpublish`, `documents_references`, `documents_versions`, `documents_version`, `documents_restoreVersion`, `documents_schedule`, `documents_unschedule`, `documents_purgeUnknown` |
+| Documents | `documents_list`, `documents_get`, `documents_create`, `documents_update`, `documents_delete`, `documents_reorder`, `documents_publish`, `documents_changes`, `documents_pending`, `documents_discardChanges`, `documents_unpublish`, `documents_references`, `documents_versions`, `documents_version`, `documents_restoreVersion`, `documents_schedule`, `documents_unschedule`, `documents_purgeUnknown` |
 | Pages | `pages_paths` (where every page lives in a language, the addresses other collections use, and redirect sources: check a path before giving a page one) |
 | Links | `links_match` (the document at a path on the site, as a link field's value), `links_search` (documents to link to, with their addresses), `links_describe` (with `sections: true`, a page's sections to link to), `links_incoming` (links pointing at a document and the sections they jump to) (`vibe-cms docs links`) |
 | Media | `assets_list`, `assets_get`, `assets_upload`, `assets_update`, `assets_replaceContent`, `assets_delete`, `folders_list`, `folders_create`, `folders_move`, `folders_delete` |
@@ -79,6 +79,7 @@ How they behave:
 - Call `schema_list`, then `schema_get` for a type, before creating or updating its documents.
 - Writes save to the user's own unpublished copy, never to the live site or anyone else's copy. They save even when invalid and return `issues`; publishing needs a valid document.
 - `documents_update` replaces your copy's fields. Pass `updatedAt` and `baseVer` from `documents_get` as `baseUpdatedAt` and `baseVer`.
+- `documents_reorder` moves a document of an `ordered: true` collection (`schema_list` says which are) to just `before` or `after` another. It's live at once and leaves nothing to publish; it needs permission to publish the type.
 - `documents_publish` merges everyone's unpublished changes. When two people changed the same thing it fails with `CONFLICT`; `documents_changes` shows both sides. With `dryRun: true` it runs every check (plugin hooks included) without publishing, answering `{ ok: true }` or the error publishing would give: use it to check a document will publish before asking someone to publish it. See `vibe-cms docs publishing`.
 - Media fields take `{ asset: "<id>" }` plus their per-usage fields (like `alt`): upload with `assets_upload` (file as `{ name, type?, base64 }`) first. See `vibe-cms docs media`.
 - Fields with a condition (`x-when` in `schema_get`, e.g. `{ "hasPage": true }`) apply only when their siblings have those values. Otherwise they're ignored: not checked or published, and a write that sets one gets an `issues` note. Set the controlling field first.
