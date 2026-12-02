@@ -1,6 +1,6 @@
-import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, GripVerticalIcon, LocateFixedIcon, PlusIcon, Trash2Icon, XIcon, CalendarIcon } from "lucide-react";
+import { ChevronRightIcon, ChevronsDownUpIcon, ChevronsUpDownIcon, CopyIcon, LocateFixedIcon, PlusIcon, Trash2Icon, XIcon, CalendarIcon } from "lucide-react";
 import { applies } from "../../schema/conditions.ts";
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { IMPL, loadLazy, type WidgetDescriptor } from "../../descriptor.ts";
 import type {
@@ -34,7 +34,7 @@ import type { FieldDescriptor, WidgetContext, WidgetImpl } from "../index.ts";
 import { humanize, sharedContext, titleField, useAdmin } from "./context.tsx";
 import { pagesType } from "../../config.ts";
 import { PathField } from "./page-paths.tsx";
-import { setDragChip } from "./drag-chip.ts";
+import { DragHandle, DropLine, MoveButtons, useReorder } from "./reorder.tsx";
 import { navIcons } from "./icons.ts";
 import { focusPreviewBlock, getPreview, subscribePreview } from "./preview.ts";
 import { getReveal, subscribeReveal } from "./reveal.ts";
@@ -760,7 +760,6 @@ function itemSummary(schema: AnySchema, value: unknown, index: number): string {
 const HIDDEN = { opacity: 0, y: 6, filter: "blur(2px)" };
 const SHOWN = { opacity: 1, y: 0, filter: "blur(0px)" };
 const EASE = [0.32, 0.72, 0, 1] as const;
-const LAYOUT = { duration: 0.3, ease: EASE };
 
 /**
  * Opens and closes by height, with the content fading, unblurring and sliding into place.
@@ -802,15 +801,14 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
   const { keys, insert, remove, move } = useItemKeys(items.length);
   // Blocks start collapsed so a long page is a scannable list; ones added later open so you can fill them in.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => path.length === 1 && unwrap(s.item).type === "union" ? new Set(keys) : new Set());
-  // Items glide to their new places when the order changes. `layoutDependency` limits that to reorders,
-  // so a block opening or closing doesn't also drag its neighbours along with a second animation.
-  const [order, setOrder] = useState(0);
-  const reduceMotion = useReducedMotion();
-  function reorder(change: () => void) {
-    setOrder(n => n + 1);
-    change();
-  }
-  const layout = reduceMotion ? false : "position";
+  // Items glide to their new places when the order changes; dragging and Move up / down are shared with ordered collections.
+  const reorder = useReorder({
+    count: items.length,
+    onMove(from, to) {
+      move(from, to);
+      onChange(moveItem(items, from, to));
+    }
+  });
   const item = unwrap(s.item);
   const variants = item.type === "union" ? (item as UnionSchema).options : null;
   const atMax = s.max !== undefined && items.length >= s.max;
@@ -831,31 +829,9 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
     onChange([...items, next ?? null]);
   }
 
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dropAt, setDropAt] = useState<number | null>(null);
-
   function insertAt(at: number, next: JsonValue | undefined) {
     insert(at);
     onChange([...items.slice(0, at), next ?? null, ...items.slice(at)]);
-  }
-
-  /** Where a drop lands, as an insertion index; null when it wouldn't move anything. */
-  function dropTarget(): number | null {
-    if(dragFrom === null || dropAt === null || dropAt === dragFrom || dropAt === dragFrom + 1) return null;
-    return dropAt;
-  }
-
-  function drop() {
-    const target = dropTarget();
-    if(dragFrom !== null && target !== null) {
-      const to = target > dragFrom ? target - 1 : target;
-      reorder(() => {
-        move(dragFrom, to);
-        onChange(moveItem(items, dragFrom, to));
-      });
-    }
-    setDragFrom(null);
-    setDropAt(null);
   }
 
   const addLabel = variants ? (s.item.label ?? "block").toLowerCase() : s.item.label?.toLowerCase() ?? "item";
@@ -890,18 +866,7 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
           const isCollapsed = collapsed.has(key);
           const controls = !readOnly && (
             <div className="relative z-10 flex shrink-0 items-center opacity-60 transition-opacity group-hover/item:opacity-100">
-              <Tip label="Move up">
-                <Button variant="ghost" size="icon-xs" aria-label="Move up" disabled={i === 0} onClick={() => reorder(() => {
-                  move(i, i - 1);
-                  onChange(moveItem(items, i, i - 1));
-                })}><ChevronUpIcon /></Button>
-              </Tip>
-              <Tip label="Move down">
-                <Button variant="ghost" size="icon-xs" aria-label="Move down" disabled={i === items.length - 1} onClick={() => reorder(() => {
-                  move(i, i + 1);
-                  onChange(moveItem(items, i, i + 1));
-                })}><ChevronDownIcon /></Button>
-              </Tip>
+              <MoveButtons reorder={reorder} index={i} />
               {!simple && (
                 <Tip label="Duplicate">
                   <Button variant="ghost" size="icon-xs" aria-label="Duplicate" disabled={atMax} onClick={() => {
@@ -920,7 +885,7 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
           );
           if(simple) {
             return (
-              <motion.div key={key} layout={layout} layoutDependency={order} transition={LAYOUT} className="group/item flex items-start gap-1">
+              <motion.div key={key} {...reorder.layout} className="group/item flex items-start gap-1">
                 <div className="min-w-0 flex-1">
                   <Field bare schema={s.item} name={String(i)} path={itemPath} value={entry} issues={issues} readOnly={readOnly} doc={doc}
                     onChange={next => onChange(items.map((v, j) => (j === i ? next ?? null : v)))} />
@@ -933,25 +898,9 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
           const VariantIcon = variant?.icon ? navIcons[variant.icon] : null;
           const title = variant ? variantLabel(variant, i) : itemSummary(s.item, entry, i);
           const detail = variant ? summarize(variant, entry) : undefined;
-          const target = dropTarget();
           return (
-            <motion.div key={key} layout={layout} layoutDependency={order} transition={LAYOUT} className="relative flex flex-col"
-              onDragOver={event => {
-                if(dragFrom === null) return;
-                // Handled out here, not on the card, so the gaps and insert points between cards are valid drop spots too.
-                event.preventDefault();
-                event.stopPropagation();
-                const rect = event.currentTarget.getBoundingClientRect();
-                setDropAt(event.clientY < rect.top + rect.height / 2 ? i : i + 1);
-              }}
-              onDrop={event => {
-                if(dragFrom === null) return;
-                event.preventDefault();
-                event.stopPropagation();
-                drop();
-              }}
-
-            >
+            // The drop zone is out here, not on the card, so the gaps and insert points between cards are valid drop spots too.
+            <motion.div key={key} {...reorder.layout} className="relative flex flex-col" {...reorder.dropZone(i)}>
               {!readOnly && cards && i > 0 && (
                 <InsertPoint
                   variants={variants}
@@ -960,36 +909,16 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
                   fallback={() => emptyValue(item)}
                 />
               )}
-              {target === i && <DropLine />}
+              <DropLine reorder={reorder} index={i} />
               <div
                 className={cn(
                   "group/item overflow-hidden rounded-[14px] elevated transition-opacity",
                   hasIssues && "shadow-[0_0_0_1px_var(--destructive),var(--shadow-card)]",
-                  dragFrom === i && "opacity-40"
+                  reorder.dragFrom === i && "opacity-40"
                 )}
               >
                 <div className="group/head relative flex items-center gap-1.5 border-b py-1.5 pr-2 pl-1 transition-colors duration-200 hover:bg-foreground/[0.04] data-[collapsed=true]:border-transparent" data-collapsed={isCollapsed}>
-                  <Tip label="Drag to reorder">
-                    <button
-                      type="button"
-                      aria-label={`Drag to reorder ${title}`}
-                      disabled={readOnly}
-                      draggable={!readOnly}
-                      onDragStart={event => {
-                        setDragFrom(i);
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("application/x-vibe-item", String(i));
-                        setDragChip(event, detail ? `${title}: ${detail}` : title);
-                      }}
-                      onDragEnd={() => {
-                        setDragFrom(null);
-                        setDropAt(null);
-                      }}
-                      className="relative z-10 flex size-6 shrink-0 cursor-grab items-center justify-center rounded-[6px] text-muted-foreground/50 hover:bg-foreground/[0.05] hover:text-muted-foreground active:cursor-grabbing disabled:cursor-default"
-                    >
-                      <GripVerticalIcon className="size-3.5" />
-                    </button>
-                  </Tip>
+                  <DragHandle reorder={reorder} index={i} label={title} chip={detail ? `${title}: ${detail}` : title} disabled={readOnly} />
                   <button
                     type="button"
                     className="group/toggle flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-left text-sm outline-none after:absolute after:inset-0"
@@ -1033,7 +962,6 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
                   </div>
                 </Collapse>
               </div>
-              {i === items.length - 1 && target === items.length && <DropLine />}
             </motion.div>
           );
         })}
@@ -1080,10 +1008,6 @@ function summarize(schema: AnySchema, value: unknown, depth = 0): string | undef
     }
   }
   return undefined;
-}
-
-function DropLine() {
-  return <div aria-hidden className="pointer-events-none absolute inset-x-2 -top-[5px] z-10 h-0.5 rounded-full bg-foreground/60 last:top-auto last:-bottom-[5px]" />;
 }
 
 /**

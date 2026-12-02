@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, ChevronDownIcon, ChevronUpIcon, FileTextIcon, GripVerticalIcon, PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useState, type CSSProperties } from "react";
+import { ArrowDownIcon, ArrowUpIcon, ArrowUpRightIcon, FileTextIcon, PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { motion } from "motion/react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "../components/ui/button.tsx";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../components/ui/empty.tsx";
 import { Input } from "../components/ui/input.tsx";
@@ -10,7 +11,7 @@ import { Spinner } from "../components/ui/spinner.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table.tsx";
 import { cn } from "../lib/utils.ts";
 import { Delayed, useArrival } from "./delayed.tsx";
-import { setDragChip } from "./drag-chip.ts";
+import { DragHandle, DropLine, MoveButtons, useReorder } from "./reorder.tsx";
 import { collectionLabel, collectionSettings, displayUser, documentTitle, formatDate, formatRelative, localeName, titleField, useAdmin } from "./context.tsx";
 import { EditorPage } from "./editor.tsx";
 import { Marked, markTitle } from "./marked.tsx";
@@ -22,6 +23,9 @@ import { contentTypes } from "../../config.ts";
 import { VARIABLES_TYPE } from "../../variables/schema.ts";
 
 const PAGE = 25;
+
+/** A table row that can glide when the rows are reordered. */
+const MotionRow = motion.create(TableRow);
 
 /** Position in a `.stagger` list (see styles.css). */
 /** Who has unpublished changes to a listed document: "You and Bob". */
@@ -54,8 +58,12 @@ export function ListPage({ type }: { type: string }) {
   const page = Number(params.get("page") ?? 0);
   // A search ranks best matches first until a column is picked for it; clearing the search restores the table's sort.
   const [searchSort, setSearchSort] = useState<string | null>(null);
+  const searched = useRef(query);
   useEffect(() => {
     if(!query.trim()) setSearchSort(null);
+    // A new search starts from its first page: a later page of the last one may be past its end.
+    if(query !== searched.current && params.has("page")) setParam("page", null);
+    searched.current = query;
   }, [query]);
   const settings = collectionSettings(config, type);
   // An ordered collection lists in its order unless a column is picked.
@@ -65,21 +73,34 @@ export function ListPage({ type }: { type: string }) {
   const canWrite = session.permissions.types[type]?.write;
   const columns = plugins.slots["list.columns"]!.filter(c => c.type === type);
 
+  // Reordering works on the collection's own order, unfiltered: what's shown is then what the site gets.
+  const canReorder = Boolean(settings.ordered && session.permissions.types[type]?.publish && sort === "$order" && !query.trim());
+  // While reordering, the rows just before and after the page load too, unshown, so Move up on the first row and
+  // Move down on the last can take a document across into the previous or next page.
+  const listKey = ["documents", type, locale, query, page, sort, canReorder];
   const list = useQuery({
-    queryKey: ["documents", type, locale, query, page, sort],
-    queryFn: () => cms.actions.documents.list({ type, locale, search: query || undefined, limit: PAGE, offset: page * PAGE, sort: sort || undefined }),
+    queryKey: listKey,
+    queryFn: async () => {
+      const lead = canReorder && page > 0 ? 1 : 0;
+      const result = await cms.actions.documents.list({
+        type, locale, search: query || undefined, sort: sort || undefined,
+        limit: PAGE + lead + (canReorder ? 1 : 0), offset: page * PAGE - lead
+      });
+      return { ...result, lead };
+    },
     placeholderData: keepPreviousData
   });
   const arrival = useArrival(!list.isLoading);
   const queryClient = useQueryClient();
-  // Dragging works on the collection's own order, unfiltered: what's shown is then what the site gets.
-  const canReorder = Boolean(settings.ordered && session.permissions.types[type]?.publish && sort === "$order" && !query.trim());
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dropAt, setDropAt] = useState<number | null>(null);
-  const reorder = useMutation({
-    mutationFn: (move: { id: string, before?: string, after?: string }) => cms.actions.documents.reorder({ type, ...move }),
-    onMutate: async move => {
-      const key = ["documents", type, locale, query, page, sort];
+  const lead = list.data?.lead ?? 0;
+  const rows = list.data?.docs.slice(lead, lead + PAGE) ?? [];
+  const moves = useMutation({
+    mutationKey: ["reorder", type],
+    // One at a time, in the order made: each is relative to where the one before left things.
+    scope: { id: `reorder:${type}` },
+    mutationFn: ({ key: _key, ...move }: { key: unknown[], id: string, before?: string, after?: string }) => cms.actions.documents.reorder({ type, ...move }),
+    // The list changes at once, as the server will order it (engine.reorder), so the rows glide straight there.
+    onMutate: async ({ key, ...move }) => {
       await queryClient.cancelQueries({ queryKey: key });
       const previous = queryClient.getQueryData<typeof list.data>(key);
       if(previous) {
@@ -88,25 +109,40 @@ export function ListPage({ type }: { type: string }) {
         const at = rest.findIndex(doc => doc.id === (move.before ?? move.after)) + (move.after ? 1 : 0);
         queryClient.setQueryData(key, { ...previous, docs: [...rest.slice(0, at), moved, ...rest.slice(at)] });
       }
-      return { key, previous };
+      return { previous };
     },
-    onError: (error, _move, context) => {
-      if(context?.previous) queryClient.setQueryData(context.key, context.previous);
-      toast.error((error as Error).message);
+    onError: (error, { key }, context) => {
+      if(context?.previous) queryClient.setQueryData(key, context.previous);
+      toast.error(`Couldn't move that ${collectionLabel(config, type, false).toLowerCase()}`, { description: (error as Error).message });
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["documents", type] })
+    // Once the last queued move is done, the server's order replaces the guess (a refetch mid-queue would undo later moves).
+    onSettled: () => {
+      if(queryClient.isMutating({ mutationKey: ["reorder", type] }) === 1) return queryClient.invalidateQueries({ queryKey: ["documents", type] });
+    }
   });
 
-  /** Moves the row at `from` to sit at insertion index `to` among the shown rows. */
+  /**
+   * Moves the shown row at `from` to index `to` among the shown rows: -1 or past the last row takes it into the
+   * previous or next page, next to that page's nearest row.
+   */
   function moveRow(from: number, to: number) {
     const docs = list.data?.docs ?? [];
-    const id = docs[from]?.id;
-    if(!id || to === from || to === from + 1) return;
-    const others = docs.filter((_, i) => i !== from);
-    const at = to > from ? to - 1 : to;
-    const next = others[at];
-    reorder.mutate(next ? { id, before: next.id } : { id, after: others[at - 1]!.id });
+    const id = docs[from + lead]?.id;
+    if(!id || to === from || to + lead < 0) return;
+    const others = docs.filter(doc => doc.id !== id);
+    const next = others[to + lead];
+    const prev = others[to + lead - 1];
+    if(!next && !prev) return;
+    moves.mutate({ key: listKey, id, ...(next ? { before: next.id } : { after: prev!.id }) });
+    if(to < 0 || to >= rows.length) {
+      const target = to < 0 ? page - 1 : page + 1;
+      toast(`Moved to page ${target + 1}`, {
+        description: documentTitle(config, type, docs[from + lead]!),
+        action: { label: "Show", onClick: () => setParam("page", String(target)) }
+      });
+    }
   }
+  const reorder = useReorder({ count: rows.length, onMove: moveRow, data: "application/x-vibe-document", dependency: rows.map(doc => doc.id).join() });
 
   useEffect(() => {
     document.title = `${label} · ${site.name}`;
@@ -207,58 +243,21 @@ export function ListPage({ type }: { type: string }) {
               </TableRow>
             </TableHeader>
             <TableBody className="stagger">
-              {list.data!.docs.map((doc, i, docs) => (
-                <TableRow
+              {rows.map((doc, i) => (
+                <MotionRow
                   key={doc.id}
                   style={staggerIndex(i)}
-                  className={cn(
-                    "cursor-pointer",
-                    dragFrom === i && "opacity-40",
-                    // The drop line: above this row, or below the last.
-                    dragFrom !== null && dropAt === i && dropAt !== dragFrom && dropAt !== dragFrom + 1 && "shadow-[inset_0_2px_0_var(--foreground)]",
-                    dragFrom !== null && dropAt === docs.length && i === docs.length - 1 && dragFrom !== i && "shadow-[inset_0_-2px_0_var(--foreground)]"
-                  )}
+                  className={cn("cursor-pointer", canReorder && "relative", reorder.dragFrom === i && "opacity-40")}
                   onClick={() => navigate(`/content/${type}/${doc.id}`)}
-                  onDragOver={canReorder ? event => {
-                    if(dragFrom === null) return;
-                    event.preventDefault();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setDropAt(event.clientY < rect.top + rect.height / 2 ? i : i + 1);
-                  } : undefined}
-                  onDrop={canReorder ? event => {
-                    if(dragFrom === null || dropAt === null) return;
-                    event.preventDefault();
-                    moveRow(dragFrom, dropAt);
-                    setDragFrom(null);
-                    setDropAt(null);
-                  } : undefined}
+                  {...(canReorder ? { ...reorder.layout, ...reorder.dropZone(i) } : {})}
                 >
                   {settings.ordered && (
                     <TableCell className="w-0 pr-0 pl-2" onClick={e => e.stopPropagation()}>
                       {canReorder ? (
                         <span className="flex items-center">
-                          <button
-                            type="button"
-                            draggable
-                            aria-label={`Drag to reorder ${documentTitle(config, type, doc)}`}
-                            title="Drag to reorder"
-                            onDragStart={event => {
-                              setDragFrom(i);
-                              event.dataTransfer.effectAllowed = "move";
-                              event.dataTransfer.setData("application/x-vibe-document", doc.id);
-                              setDragChip(event, documentTitle(config, type, doc));
-                            }}
-                            onDragEnd={() => {
-                              setDragFrom(null);
-                              setDropAt(null);
-                            }}
-                            className="flex size-6 cursor-grab items-center justify-center rounded-[6px] text-muted-foreground/50 hover:bg-foreground/[0.05] hover:text-muted-foreground active:cursor-grabbing"
-                          >
-                            <GripVerticalIcon className="size-3.5" />
-                          </button>
-                          {/* Keyboard and pointer alternatives to dragging, as arrays have. Within the page shown. */}
-                          <Button variant="ghost" size="icon-xs" aria-label={`Move ${documentTitle(config, type, doc)} up`} title="Move up" disabled={i === 0 || reorder.isPending} onClick={() => moveRow(i, i - 1)}><ChevronUpIcon /></Button>
-                          <Button variant="ghost" size="icon-xs" aria-label={`Move ${documentTitle(config, type, doc)} down`} title="Move down" disabled={i === docs.length - 1 || reorder.isPending} onClick={() => moveRow(i, i + 2)}><ChevronDownIcon /></Button>
+                          <DropLine reorder={reorder} index={i} flush />
+                          <DragHandle reorder={reorder} index={i} label={documentTitle(config, type, doc)} />
+                          <MoveButtons reorder={reorder} index={i} label={documentTitle(config, type, doc)} before={lead > 0} after={Boolean(list.data!.docs[lead + PAGE])} />
                         </span>
                       ) : (
                         <span className="px-1 text-xs text-muted-foreground tabular-nums">{page * PAGE + i + 1}</span>
@@ -281,7 +280,7 @@ export function ListPage({ type }: { type: string }) {
                   </TableCell>
                   {columns.map(c => <TableCell key={c.id}><c.component doc={doc} cms={cms} /></TableCell>)}
                   <TableCell className="pr-4 text-right text-sm text-muted-foreground" title={formatDate(doc.$meta.updatedAt)}>{formatRelative(doc.$meta.updatedAt)}</TableCell>
-                </TableRow>
+                </MotionRow>
               ))}
             </TableBody>
           </Table>
