@@ -202,7 +202,12 @@ export const redirects = sqliteTable("vibe_redirects", {
   created_by: text(),
   created_at: integer().notNull(),
   hits: integer().notNull().default(0),
-  last_hit_at: integer()
+  last_hit_at: integer(),
+  /**
+   * The page published at `from` after this rule was made, which pauses it: visitors get the page. The
+   * rule works again once the page no longer lives there. Null for a rule that is in effect.
+   */
+  paused_by: text()
 }, t => [
   uniqueIndex("vibe_redirects_from").on(t.from),
   index("vibe_redirects_document").on(t.document_id)

@@ -50,6 +50,13 @@
       "when": 1796144477726,
       "tag": "0006_thick_champions",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796223380682,
+      "tag": "0007_awesome_virginia_dare",
+      "breakpoints": true
     }
   ]
 }

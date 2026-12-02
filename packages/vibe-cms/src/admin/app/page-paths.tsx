@@ -154,7 +154,7 @@ function VerdictText({ verdict }: { verdict: PathVerdict }) {
   switch(verdict.kind) {
     case "taken": return <>“{verdict.page.title ?? "Another page"}” {verdict.page.live ? "already lives" : "is going"} at {verdict.page.path}{verdict.page.live ? "" : " in someone's unpublished changes"}.</>;
     case "owned": return <>{ownedText(verdict.owner, label => collectionLabel(config, label))}</>;
-    case "redirect": return <>A redirect starts here. Publishing replaces it.</>;
+    case "redirect": return <>A redirect starts here. Publishing pauses it while this page lives here.</>;
     case "typo": return <>Nothing lives under {verdict.missing} yet. Did you mean {verdict.suggestion}?</>;
     case "new-group": return <>Nothing lives under {verdict.group} yet. It becomes a new group.</>;
     case "cleaned": return <>Saved as {verdict.to}.</>;

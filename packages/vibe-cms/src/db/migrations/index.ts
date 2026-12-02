@@ -80,5 +80,11 @@ export const migrations: Migration[] = [
       "CREATE INDEX IF NOT EXISTS `vibe_variable_uses_doc` ON `vibe_variable_uses` (`id`,`locale`);",
       "CREATE INDEX IF NOT EXISTS `vibe_variable_uses_key` ON `vibe_variable_uses` (`key`);"
     ]
+  },
+  {
+    tag: "0007_awesome_virginia_dare",
+    statements: [
+      "ALTER TABLE `vibe_redirects` ADD `paused_by` text;"
+    ]
   }
 ];

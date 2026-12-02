@@ -1,0 +1,1 @@
+ALTER TABLE `vibe_redirects` ADD `paused_by` text;
