@@ -53,7 +53,7 @@ A typical site is built from four kinds of content, each with its own tool:
 
 | Content | Tool | Example |
 |---|---|---|
-| Pages editors compose and give URLs to, the home page (`/`) included | One `page` content type from `pageSchema()`, rendered by a catch-all route | Home, About, Services, Contact |
+| Pages editors compose and give URLs to, the home page (`/`) included | The one pages collection, from `pageSchema()`, rendered by a catch-all route | Home, About, Services, Contact |
 | Repeated, structured records | A content type per kind of thing, with its own fields | Team members, products, events, testimonials, posts |
 | Site-wide values | A `singleton` collection | Navigation, footer, contact details |
 | Images, video and files | Media fields pointing into the media library | A hero image, a team member's photo, a PDF brochure |

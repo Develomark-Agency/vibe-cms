@@ -1,4 +1,5 @@
 import { defineConfig } from "vibe-cms";
+import { pageSchema } from "vibe-cms/blocks";
 import v from "vibe-cms/schema";
 
 // A union of objects told apart by a literal `kind`: the editor shows a type picker,
@@ -11,12 +12,7 @@ const link = v.union([
 
 export default defineConfig({
   collections: {
-    page: {
-      schema: v.object({
-        title: v.text(),
-        path: v.text({ format: "path", unique: true })
-      })
-    },
+    page: { schema: pageSchema() },
     menu: {
       schema: v.object({
         name: v.text(),

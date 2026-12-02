@@ -113,6 +113,25 @@ export interface CollectionInput<S extends ObjectSchema<any> = ObjectSchema<any>
   schema: S
 }
 
+/** What `pageSchema()` adds to the schema it returns: the mark that makes a collection the site's pages. Not a field, never serialized. */
+export interface PageSchemaBrand {
+  readonly "~page": true
+}
+
+/** The mark itself, kept off the schema's own keys so it isn't serialized, hashed or spread into fields. */
+const PAGE_MARK = Symbol.for("vibe-cms.pageSchema");
+
+/** Marks a schema as a page schema. Used by `pageSchema()`. */
+export function markPageSchema<S extends ObjectSchema<any>>(schema: S): S & PageSchemaBrand {
+  Object.defineProperty(schema, PAGE_MARK, { value: true, enumerable: false });
+  return schema as S & PageSchemaBrand;
+}
+
+/** Whether a schema came from `pageSchema()`. */
+export function isPageSchema(schema: unknown): boolean {
+  return typeof schema === "object" && schema !== null && (schema as Record<symbol, unknown>)[PAGE_MARK] === true;
+}
+
 /** What `defineConfig` takes. See `vibe-cms docs config`. */
 export interface ConfigInput {
   /** Content types: name → schema and editor settings. `config.schemas.<name>` is then the collection you query. */
@@ -188,11 +207,18 @@ export type Collections<C extends ConfigInput> = {
  * What `defineConfig` returns: `schemas` holds the collections you query, `collections` the editor settings.
  * Pass `typeof config` to typed APIs.
  */
-export type Config<C extends ConfigInput = ConfigInput> = Omit<C, "collections"> & {
+export type Config<C extends ConfigInput = ConfigInput> = Omit<C, "collections"> & PagesOf<C> & {
   readonly schemas: Collections<C>,
   readonly collections: { readonly [K in keyof C["collections"]]: Omit<C["collections"][K], "schema"> },
   readonly "~config": true
 };
+
+/** The collections whose schema comes from `pageSchema()`. */
+type PageTypes<C extends ConfigInput> = { [K in Types<C>]: C["collections"][K]["schema"] extends PageSchemaBrand ? K : never }[Types<C>];
+
+/** `config.pages`: the pages collection, typed with the site's blocks. Absent without `pageSchema()`. */
+type PagesOf<C extends ConfigInput> = string extends Types<C> ? { readonly pages?: Collection } : PagesFrom<C, PageTypes<C>>;
+type PagesFrom<C extends ConfigInput, P extends string> = [P] extends [never] ? {} : { readonly pages: Collection<P, C["collections"][P]["schema"]> };
 
 /** Any site's config, for code written for every site. */
 export type AnyConfig = Config<ConfigInput>;
@@ -222,10 +248,12 @@ type CheckPreview<T, S> = [Exclude<Placeholders<T>, FieldKeys<S> | "id" | "local
   ? T
   : `Unknown field in preview: {${Exclude<Placeholders<T>, FieldKeys<S> | "id" | "locale"> & string}}`;
 
+type OnlyOnePage = "Only one collection can use pageSchema(). Merge the page collections, or give the others their own schema and a url.";
+
 type CollectionChecks<C extends ConfigInput> = {
   [K in Types<C>]: CollectionSettings<C["collections"][K]["schema"]> & {
     preview?: CheckPreview<C["collections"][K]["preview"], C["collections"][K]["schema"]>
-  }
+  } & (K extends PageTypes<C> ? ([PageTypes<C>] extends [K] ? {} : { schema: OnlyOnePage }) : {})
 };
 
 type ConfigChecks<C extends ConfigInput> = {
@@ -257,16 +285,40 @@ export function defineConfig<const C extends ConfigInput>(input: C & ConfigCheck
     schemas[VARIABLES_TYPE] = createCollection(VARIABLES_TYPE, variablesSchema(input.variables));
     collections[VARIABLES_TYPE] = { label: "Variables", singleton: true, icon: "braces" };
   }
+  const pageTypes = Object.keys(input.collections).filter(name => isPageSchema(input.collections[name]!.schema));
+  if(pageTypes.length > 1) {
+    throw new Error(`vibe-cms: a site has at most one pages collection, but ${pageTypes.map(name => `"${name}"`).join(" and ")} all use pageSchema(). Merge them, or give the extra ones their own schema and a \`url\`.`);
+  }
+  // The editor lists collections in this order, and the pages come first.
+  const first = pageTypes[0];
+  const ordered = first ? [first, ...Object.keys(schemas).filter(name => name !== first)] : Object.keys(schemas);
+  warnAboutPathFields(input.collections);
   const locales = input.locales?.length ? input.locales : [input.defaultLocale ?? "en"];
   setBreakpoints(input.media?.breakpoints);
   return {
     ...input,
     locales,
     defaultLocale: input.defaultLocale ?? locales[0],
-    collections,
-    schemas,
+    collections: Object.fromEntries(ordered.map(name => [name, collections[name]])),
+    schemas: Object.fromEntries(ordered.map(name => [name, schemas[name]])),
+    ...(first ? { pages: schemas[first] } : {}),
     "~config": true
   } as unknown as Config<C>;
+}
+
+/**
+ * A `path` text field of `format: "path"` used to make its collection pages. Now only `pageSchema()` does, so
+ * one without it silently loses automatic redirects and search-engine hiding unless it has a `url`.
+ */
+function warnAboutPathFields(collections: Record<string, CollectionInput<any>>) {
+  for(const [name, { schema, url, preview }] of Object.entries(collections)) {
+    if(isPageSchema(schema) || url || preview?.startsWith("/")) continue;
+    const field = schema.shape.path as AnySchema | undefined;
+    const inner = field?.type === "optional" ? (field as OptionalSchema).inner : field;
+    if(inner?.type === "text" && (inner as TextSchema).format === "path") {
+      console.warn(`vibe-cms: "${name}" has a path field but doesn't use pageSchema(), so it isn't treated as pages and gets no automatic redirects or search-engine hiding. Use pageSchema(), or set \`url\` on the collection.`);
+    }
+  }
 }
 
 function createCollection(name: string, schema: ObjectSchema): Collection {
@@ -330,6 +382,11 @@ export function getSchema(config: AnyConfig, type: string): ObjectSchema {
   return collection["~collection"].schema;
 }
 
+/** The name of the site's pages collection (the one using `pageSchema()`), or undefined when it has none. */
+export function pagesType(config: Pick<AnyConfig, "schemas">): string | undefined {
+  return Object.entries(config.schemas as Record<string, Collection>).find(([, collection]) => isPageSchema(collection["~collection"].schema))?.[0];
+}
+
 /** The site's content type names, the reserved variables type included. */
 export function collectionNames(config: AnyConfig): string[] {
   return Object.keys(config.schemas);
@@ -360,6 +417,7 @@ export function serializeConfig(config: AnyConfig) {
   return JSON.parse(JSON.stringify({
     locales: config.locales,
     defaultLocale: config.defaultLocale,
+    ...(pagesType(config) ? { pages: pagesType(config) } : {}),
     collections: config.collections ?? {},
     schemas,
     plugins: (config.plugins ?? []).map(p => ({ name: p.name, ...(p.permissions ? { permissions: p.permissions } : {}) }))
@@ -370,6 +428,8 @@ export function serializeConfig(config: AnyConfig) {
 export interface SerializedConfig {
   locales: string[],
   defaultLocale: string,
+  /** The content type that holds the site's pages, if it has one. */
+  pages?: string,
   collections: Record<string, CollectionSettings>,
   schemas: Record<string, ObjectSchema>,
   plugins: Array<{ name: string, permissions?: Record<string, PluginPermission> }>

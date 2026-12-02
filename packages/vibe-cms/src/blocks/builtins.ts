@@ -1,6 +1,7 @@
 import { richText } from "../rich-text/index.ts";
 import { image } from "../media/index.ts";
 import v from "../schema/index.ts";
+import { markPageSchema } from "../config.ts";
 import { blocks, defineBlock, type BlockDefinition } from "./define.ts";
 
 /*
@@ -138,10 +139,13 @@ export function isBuiltInType(type: string): type is BuiltInType {
  * A page: a title, the path it lives at, a search description, whether search engines may list it, and its blocks:
  * the built-ins plus your own. Use it as a collection's schema:
  *
- *     schemas: { page: pageSchema({ blocks: [Testimonial, Pricing] }) }
+ *     collections: { page: { schema: pageSchema({ blocks: [Testimonial, Pricing] }) } }
+ *
+ * The collection that uses it is the site's pages, shown first in the editor as Pages and available as
+ * `config.pages`. A site has at most one.
  */
 export function pageSchema<const B extends ReadonlyArray<BlockDefinition<any, any>> = []>(options: { blocks?: B } = {}) {
-  return v.object({
+  return markPageSchema(v.object({
     title: v.text({ min: 1, max: 120 }),
     path: v.text({ format: "path", indexed: true, unique: true, label: "Path", description: "Where the page lives, like /about or /services/design" }),
     description: v.optional(v.text({ max: 160, multiline: true, label: "Search description", description: "Shown by search engines and link previews" })),
@@ -151,5 +155,5 @@ export function pageSchema<const B extends ReadonlyArray<BlockDefinition<any, an
       description: "Hiding a page asks search engines not to list it. Anyone with the link can still open it."
     })),
     blocks: blocks([...builtInBlocks, ...(options.blocks ?? ([] as unknown as B))])
-  });
+  }));
 }

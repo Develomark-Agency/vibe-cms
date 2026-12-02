@@ -419,15 +419,15 @@ function fill(template: string, doc: Record<string, unknown>, id: string, locale
 /**
  * Where a document lives on the site, or null when it has no page. In order: the collection's `url`
  * (a function, or a template like `preview`'s), its `preview` template when that is a site path, and
- * the `path` field `pageSchema()` gives its pages.
+ * the `path` field `pageSchema()` gives the site's pages collection.
  */
-export function documentUrl(settings: UrlSettings | undefined, schemaHasPath: boolean, doc: Record<string, unknown> | null, id: string, locale: string): string | null {
+export function documentUrl(settings: UrlSettings | undefined, isPages: boolean, doc: Record<string, unknown> | null, id: string, locale: string): string | null {
   if(!doc) return null;
   let url: string | null | undefined;
   if(typeof settings?.url === "function") url = settings.url(doc, { id, locale });
   else if(typeof settings?.url === "string") url = fill(settings.url, doc, id, locale);
   else if(settings?.preview?.startsWith("/")) url = fill(settings.preview, doc, id, locale);
-  else if(schemaHasPath && typeof doc.path === "string") url = doc.path;
+  else if(isPages && typeof doc.path === "string") url = doc.path;
   if(!url || !url.startsWith("/") || /[?#]/.test(url)) return null;
   // A template whose placeholder was empty (`/posts/`) isn't a page.
   if(url.length > 1 && url.endsWith("/") && /\{\w+\}\/?$/.test(typeof settings?.url === "string" ? settings.url : settings?.preview ?? "")) return null;
