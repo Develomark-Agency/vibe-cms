@@ -320,7 +320,7 @@ export function LinkSectionInput({ target, value, onChange, readOnly, id }: {
           <span className="sr-only">Section</span>
           <Select items={items} value={value ?? ""} onValueChange={next => onChange(next ? String(next) : undefined)} disabled={readOnly}>
             <SelectTrigger id={id} size="sm" className={cn("w-full min-w-0 justify-between text-xs", missing && "text-destructive")} aria-invalid={missing || undefined}>
-              <SelectValue placeholder="Section on the page" />
+              <SelectValue placeholder="Top of the page" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="">Top of the page</SelectItem>

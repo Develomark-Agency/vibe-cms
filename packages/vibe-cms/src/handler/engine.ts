@@ -1759,7 +1759,7 @@ export class Engine {
     if(typeof value === "string" && value.trim()) return value.slice(0, 200);
     // A singleton without a title is known by its collection: "Settings".
     const settings = this.config.collections?.[type];
-    if(settings?.singleton && !field) return settings.label ?? type.charAt(0).toUpperCase() + type.slice(1);
+    if(settings?.singleton) return settings.label ?? type.charAt(0).toUpperCase() + type.slice(1);
     return "Untitled";
   }
 
@@ -3251,7 +3251,7 @@ export class Engine {
     return [...byAnchor].map(([anchor, list]) => {
       const names = [...new Set(list.map(link => `${link.from.title} (${link.field})`))];
       const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
-      return `This page no longer has a section #${anchor}, so ${list.length === 1 ? "a link to it goes" : `${list.length} links to it go`} to the top of the page instead: ${shown}. Give a section the ID ${anchor} again, or change the links.`;
+      return `This page no longer has a section #${anchor}, so ${list.length === 1 ? "a link to it goes" : `${list.length} links to it go`} to the top of the page instead: ${shown}. Give a section the ID ${anchor} again, or change ${list.length === 1 ? "the link" : "the links"}.`;
     });
   }
 

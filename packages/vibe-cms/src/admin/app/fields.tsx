@@ -106,7 +106,9 @@ export function Field(props: FieldProps) {
     document: props.doc
   };
   const widget = schema.widget ?? inner.widget;
-  const bindable = props.doc.type !== VARIABLES_TYPE && !(inner as { indexed?: boolean }).indexed && !(inner as { unique?: boolean }).unique;
+  const bindable = props.doc.type !== VARIABLES_TYPE && !(inner as { indexed?: boolean }).indexed && !(inner as { unique?: boolean }).unique
+    // A block's Section ID is an address, never a variable.
+    && (inner as TextSchema).section === undefined;
   let control: ReactNode = isBinding(props.value)
     ? <BoundControl schema={schema} variable={props.value.$var} readOnly={props.readOnly} onChange={props.onChange} previous={beforeBinding.current} />
     : widget
