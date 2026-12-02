@@ -41,6 +41,8 @@ Each of these has been built, shipped and migrated away from. What goes wrong co
 
 An `anchor: v.optional(v.text({ format: "slug" }))` on every block, a table of default IDs per block type and a helper each component calls to pick one, a plugin refusing pages where two blocks share an ID, and a free-text section on links. A typo or a renamed section silently breaks the jump. Declare `anchor` on `defineBlock` instead: the block gets a Section ID field with its default, components receive the ID as `anchor`, duplicate IDs can't be published, links choose from the page's real sections, and renaming a linked section warns the editor (`vibe-cms docs blocks`).
 
+Existing blocks with their own `anchor` field keep working while you move them over: links can still choose their IDs, and they aren't checked for duplicates or filled in. Moving a block to `defineBlock({ anchor })` keeps its stored IDs, since the Section ID field has the same key; drop your own field from `fields` when you do.
+
 ### Hand-typed order numbers
 
 `order: v.number()`, with editors typing 1, 2, 3. Numbers collide, leave gaps and need renumbering when something is inserted. To order a whole collection, set `ordered: true` on it: editors drag its documents into order in the editor, new ones go to the end, and `findMany` returns them in that order (`vibe-cms docs config`). To order things within one parent, let the owner hold the order: a category has `services: v.array(v.ref("service"))`, a navigation singleton has `items`. The list is the order, and `with` returns the items in it.

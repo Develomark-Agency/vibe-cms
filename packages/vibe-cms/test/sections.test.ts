@@ -17,6 +17,8 @@ const Estimate = defineBlock({
 const Reviews = defineBlock({ type: "reviews", label: "Reviews", anchor: "reviews", fields: { heading: v.optional(v.text()) } });
 const Panel = defineBlock({ type: "panel", label: "Panel", anchor: true, fields: { title: v.text(), inner: blocks([Estimate, Reviews]) } });
 const Plain = defineBlock({ type: "plain", label: "Plain", fields: { text: v.text() } });
+// A site that gave its blocks IDs itself, before `defineBlock({ anchor })`.
+const Legacy = defineBlock({ type: "legacy", label: "Legacy", fields: { heading: v.text(), anchor: v.optional(v.text({ format: "slug" })) } });
 
 // --- Defining blocks with IDs --------------------------------------------------------------
 
@@ -114,6 +116,20 @@ describe("sections in a document", () => {
     expect(sectionIssues(schema, { title: "x", blocks: [{ type: "panel", title: "a" }, { type: "panel", title: "b" }] })).toEqual([]);
   });
 
+  test("blocks in a field whose `when` doesn't hold aren't sections, so they never clash", () => {
+    const conditional = v.object({
+      title: v.text(),
+      blocks: blocks([Reviews]),
+      extra: v.object({ show: v.boolean(), more: v.object({ list: blocks([Reviews]) }, { when: { show: true } }) })
+    });
+    const value = { title: "x", blocks: [{ type: "reviews" }], extra: { show: false, more: { list: [{ type: "reviews" }] } } };
+    expect(findSections(conditional, value).map(s => s.path.join("."))).toEqual(["blocks.0"]);
+    expect(sectionIssues(conditional, value)).toEqual([]);
+    // Once it applies, they count.
+    const shown = { ...value, extra: { ...value.extra, show: true } };
+    expect(sectionIssues(conditional, shown)[0]?.path).toEqual(["extra", "more", "list", 0, "anchor"]);
+  });
+
   test("resolveSections fills each block's ID in", () => {
     const resolved = resolveSections(schema, doc);
     expect(resolved.blocks[0]).toMatchObject({ anchor: "estimate" });
@@ -134,7 +150,7 @@ describe("sections in a document", () => {
 
 const config = defineConfig({
   collections: {
-    page: { title: "title", schema: pageSchema({ blocks: [Estimate, Reviews, Panel] }) },
+    page: { title: "title", schema: pageSchema({ blocks: [Estimate, Reviews, Panel, Legacy] }) },
     service: { title: "name", url: "/services/{slug}", schema: v.object({ name: v.text(), slug: v.text() }) },
     settings: {
       singleton: true,
@@ -246,6 +262,19 @@ describe("links to sections", () => {
     // A section only in unpublished changes counts: the link and the section can go live together.
     await update("page", page, { ...packing, blocks: [...packing.blocks, { type: "reviews", anchor: "pricing" }] }, false);
     expect((await t.action("documents.update", { type: "settings", id: "settings", data: { cta: { to: { type: "page", id: page }, anchor: "pricing" } } })).body.issues).toEqual([]);
+  });
+
+  test("blocks with their own `anchor` field count as sections to link to, without duplicate checks", async () => {
+    const data = { ...packing, blocks: [...packing.blocks, { type: "legacy", heading: "Old", anchor: "quote" }, { type: "legacy", heading: "Again", anchor: "quote" }] };
+    // Two of them with one ID was the site's own business before, and still publishes.
+    const page = await create("page", data);
+    const saved = await t.action("documents.update", { type: "settings", id: "settings", data: { cta: { to: { type: "page", id: page }, anchor: "quote" } }, publish: true });
+    expect(saved.status).toBe(200);
+    const described = await t.action("links.describe", { targets: [{ type: "page", id: page }], sections: true });
+    expect(described.body.documents[0].sections.map((s: { id: string }) => s.id)).toEqual(["estimate", "faq", "reviews", "quote", "quote"]);
+    // Their values come back as stored: nothing is filled in.
+    const found = await findPage(t.client(), config.pages!, "/packing");
+    expect(found!.blocks.slice(3).map(b => ("anchor" in b ? b.anchor : undefined))).toEqual(["quote", "quote"]);
   });
 
   test("documents without sections take any section ID", async () => {

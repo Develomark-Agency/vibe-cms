@@ -1,4 +1,6 @@
 import type { AnySchema, ArraySchema, AssetSchema, LiteralSchema, ObjectSchema, OptionalSchema, RecordSchema, TextSchema, UnionSchema } from "./schema/types.ts";
+import { isAnchor, normalizeAnchor } from "./links.ts";
+import { applies } from "./schema/conditions.ts";
 import { isBinding, isRecord, pickUnionOption, type Issue, type Path } from "./schema/validate.ts";
 
 // Section IDs: blocks declared with `defineBlock({ anchor })` get an optional Section ID field, and the
@@ -13,6 +15,11 @@ export interface Section {
   id: string,
   /** Whether the ID was typed, rather than the block's default. */
   typed: boolean,
+  /**
+   * The block's own field called `anchor`, from a block defined without `defineBlock({ anchor })`: sites that
+   * gave their blocks IDs before the CMS did. Links can jump to it, but it isn't checked for duplicates.
+   */
+  own?: true,
   /** The block's type, e.g. `faq`. */
   block: string,
   /** The block's label in the editor, e.g. `FAQ`. */
@@ -38,27 +45,48 @@ export function sectionId(field: TextSchema, block: unknown): string | undefined
   return typeof field.section === "string" ? field.section : undefined;
 }
 
-const sectionSchemas = new WeakMap<AnySchema, boolean>();
+/**
+ * A block's own text field called `anchor` (no `defineBlock({ anchor })`), the way sites gave blocks IDs
+ * before the CMS did. Links may jump to it; it's never filled in or checked for duplicates.
+ */
+function ownAnchorField(schema: AnySchema): TextSchema | undefined {
+  if(schema.type !== "object" || sectionField(schema)) return undefined;
+  const shape = (schema as ObjectSchema).shape;
+  if(shape.type?.type !== "literal") return undefined;
+  let field = shape[SECTION_FIELD];
+  if(field?.type === "optional") field = (field as OptionalSchema).inner;
+  return field?.type === "text" ? field as TextSchema : undefined;
+}
+
+/** Whether a schema holds an object `matches` picks, memoized per schema. */
+function holds(matches: (schema: AnySchema) => boolean): (schema: AnySchema) => boolean {
+  const known = new WeakMap<AnySchema, boolean>();
+  function check(schema: AnySchema): boolean {
+    const cached = known.get(schema);
+    if(cached !== undefined) return cached;
+    // Recursive schemas come back here before they're known: assume none while walking.
+    known.set(schema, false);
+    let found: boolean;
+    switch(schema.type) {
+      case "optional": found = check((schema as OptionalSchema).inner); break;
+      case "array": found = check((schema as ArraySchema).item); break;
+      case "record": found = check((schema as RecordSchema).value); break;
+      case "union": found = (schema as UnionSchema).options.some(check); break;
+      case "asset": found = Object.values((schema as AssetSchema).fields).some(check); break;
+      case "object": found = matches(schema) || Object.values((schema as ObjectSchema).shape).some(check); break;
+      default: found = false;
+    }
+    known.set(schema, found);
+    return found;
+  }
+  return check;
+}
 
 /** Whether a schema holds any block with a Section ID, so values without one needn't be walked. */
-export function hasSections(schema: AnySchema): boolean {
-  const known = sectionSchemas.get(schema);
-  if(known !== undefined) return known;
-  // Recursive schemas (rich text) come back here before they're known: assume none while walking.
-  sectionSchemas.set(schema, false);
-  let found: boolean;
-  switch(schema.type) {
-    case "optional": found = hasSections((schema as OptionalSchema).inner); break;
-    case "array": found = hasSections((schema as ArraySchema).item); break;
-    case "record": found = hasSections((schema as RecordSchema).value); break;
-    case "union": found = (schema as UnionSchema).options.some(hasSections); break;
-    case "asset": found = Object.values((schema as AssetSchema).fields).some(hasSections); break;
-    case "object": found = sectionField(schema) !== undefined || Object.values((schema as ObjectSchema).shape).some(hasSections); break;
-    default: found = false;
-  }
-  sectionSchemas.set(schema, found);
-  return found;
-}
+export const hasSections = holds(schema => sectionField(schema) !== undefined);
+
+/** Whether a schema holds a block with a Section ID or its own `anchor` field: what `findSections` walks. */
+const hasLinkable = holds(schema => sectionField(schema) !== undefined || ownAnchorField(schema) !== undefined);
 
 /** The first text a block holds, for telling sections apart: its heading, usually. */
 function blockTitle(schema: ObjectSchema, block: { readonly [key: string]: unknown }): string | undefined {
@@ -78,13 +106,14 @@ function blockTitle(schema: ObjectSchema, block: { readonly [key: string]: unkno
 /**
  * Every block with an ID in a document, in the order they appear on the page: blocks nested in other blocks
  * come right after the block holding them, and every block list in the document counts, since they render
- * on one page. Blocks declared with `anchor: true` and no typed ID have no ID and aren't listed.
+ * on one page. Blocks declared with `anchor: true` and no typed ID have no ID and aren't listed, and neither
+ * are blocks in a field whose `when` doesn't hold.
  */
 export function findSections(schema: AnySchema, value: unknown): Section[] {
   const found: Section[] = [];
   if(!hasSections(schema)) return found;
   function visit(s: AnySchema, v: unknown, p: Path) {
-    if(v === undefined || v === null || isBinding(v) || !hasSections(s)) return;
+    if(v === undefined || v === null || isBinding(v) || !hasLinkable(s)) return;
     switch(s.type) {
       case "optional":
         return visit((s as OptionalSchema).inner, v, p);
@@ -111,9 +140,18 @@ export function findSections(schema: AnySchema, value: unknown): Section[] {
             const title = blockTitle(object, v);
             found.push({ id, typed: id !== field.section, block: type, label: object.label ?? type, ...(title ? { title } : {}), path: p });
           }
+        } else if(ownAnchorField(s)) {
+          const id = normalizeAnchor(v[SECTION_FIELD]);
+          if(id !== undefined && isAnchor(id)) {
+            const object = s as ObjectSchema;
+            const type = String((object.shape.type as LiteralSchema).value);
+            const title = blockTitle(object, v);
+            found.push({ id, typed: true, own: true, block: type, label: object.label ?? type, ...(title ? { title } : {}), path: p });
+          }
         }
         const shape = s.type === "asset" ? (s as AssetSchema).fields : (s as ObjectSchema).shape;
-        for(const [key, child] of Object.entries(shape)) visit(child, v[key], [...p, key]);
+        // A field whose `when` doesn't hold is never published or rendered, so its blocks aren't sections.
+        for(const [key, child] of Object.entries(shape)) if(applies(child, v)) visit(child, v[key], [...p, key]);
       }
     }
   }
@@ -134,6 +172,7 @@ export function sectionIssues(schema: AnySchema, value: unknown): Issue[] {
   const first = new Map<string, Section>();
   const issues: Issue[] = [];
   for(const section of findSections(schema, value)) {
+    if(section.own) continue;
     const earlier = first.get(section.id);
     if(!earlier) {
       first.set(section.id, section);
