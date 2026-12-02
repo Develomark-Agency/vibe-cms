@@ -316,7 +316,9 @@ export type Simplify<T> = { [K in keyof T]: T[K] } & {};
 type OptionalKeys<S extends Shape> = { [K in keyof S]: S[K] extends OptionalSchema<any> | { when: Condition } ? K : never }[keyof S];
 type RequiredKeys<S extends Shape> = Exclude<keyof S, OptionalKeys<S>>;
 // An optional field whose query result is never missing (a Section ID with a default) is required in the output.
-type OutputOptionalKeys<S extends Shape> = { [K in keyof S]: S[K] extends OptionalSchema<any> ? (undefined extends Output<S[K]> ? K : never) : never }[keyof S];
+type OutputOptionalKeys<S extends Shape> = {
+  [K in keyof S]: S[K] extends { when: Condition } ? K : S[K] extends OptionalSchema<any> ? (undefined extends Output<S[K]> ? K : never) : never
+}[keyof S];
 type OutputRequiredKeys<S extends Shape> = Exclude<keyof S, OutputOptionalKeys<S>>;
 
 export type ShapeInput<S extends Shape> = Simplify<
