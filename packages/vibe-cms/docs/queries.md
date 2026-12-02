@@ -47,6 +47,8 @@ Results are typed from the schema, including `with` expansions and the `locale` 
 
 Queries are lazy: they run when awaited, or together in `cms.batch([...])`.
 
+The client itself also has `cms.urlOf({ type, id })`, a document's address on the site, and `cms.linkFor(path)`, the document at an address as a link field's value. Both take `{ locale, drafts }` and batch like queries: `vibe-cms docs links`.
+
 ## Filters and sorting
 
 Import operators from `vibe-cms/query`. Columns come from the collection: `event.slug`, nested `event.venue.name`, and `event.id`.
@@ -92,7 +94,7 @@ export async function eventPage(cms: Cms<typeof fields>, slug: string) {
 }
 ```
 
-Published reads fail with `CONFLICT` if a stored value has the wrong type for its field, naming the document and field (`vibe-cms docs schema-changes`). `$meta.status` is `"draft"` (never published), `"published"` or `"changed"` (published, and someone has unpublished changes). Media fields come back resolved with URLs (`vibe-cms docs media`), references as IDs unless expanded with `with` (`vibe-cms docs references`). Site-wide variables are filled in: `{{…}}` tokens in text, rich text `var` nodes and fields bound with `{ $var }` come back as their values, live ones for published reads and the reader's own working copy for drafts (`vibe-cms docs variables`). Filters and sorting see what's stored, not the filled-in text. `content.read` plugin hooks can reshape results on the way out.
+Published reads fail with `CONFLICT` if a stored value has the wrong type for its field, naming the document and field (`vibe-cms docs schema-changes`). `$meta.status` is `"draft"` (never published), `"published"` or `"changed"` (published, and someone has unpublished changes). Media fields come back resolved with URLs (`vibe-cms docs media`), references as IDs unless expanded with `with` (`vibe-cms docs references`), and link fields and rich text links with the `href` of the page they point at (`vibe-cms docs links`). Site-wide variables are filled in: `{{…}}` tokens in text, rich text `var` nodes and fields bound with `{ $var }` come back as their values, live ones for published reads and the reader's own working copy for drafts (`vibe-cms docs variables`). Filters and sorting see what's stored, not the filled-in text. `content.read` plugin hooks can reshape results on the way out.
 
 ## Batching
 

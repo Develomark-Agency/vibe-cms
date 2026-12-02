@@ -68,6 +68,7 @@ One tool per action, with dots as underscores: `documents.publish` → `document
 | Schema | `schema_list`, `schema_get` (a content type's fields as JSON Schema: what `data` must look like) |
 | Documents | `documents_list`, `documents_get`, `documents_create`, `documents_update`, `documents_delete`, `documents_publish`, `documents_changes`, `documents_pending`, `documents_discardChanges`, `documents_unpublish`, `documents_references`, `documents_versions`, `documents_version`, `documents_restoreVersion`, `documents_schedule`, `documents_unschedule`, `documents_purgeUnknown` |
 | Pages | `pages_paths` (where every page lives in a language, the addresses other collections use, and redirect sources: check a path before giving a page one) |
+| Links | `links_match` (the document at a path on the site, as a link field's value), `links_search` (documents to link to, with their addresses), `links_describe` (`vibe-cms docs links`) |
 | Media | `assets_list`, `assets_get`, `assets_upload`, `assets_update`, `assets_replaceContent`, `assets_delete`, `folders_list`, `folders_create`, `folders_move`, `folders_delete` |
 | Trash | `trash_list`, `trash_get`, `trash_restore`, `trash_purge`, `trash_empty` |
 | Site | `site_get`, `site_update` |
@@ -81,6 +82,7 @@ How they behave:
 - `documents_publish` merges everyone's unpublished changes. When two people changed the same thing it fails with `CONFLICT`; `documents_changes` shows both sides. With `dryRun: true` it runs every check (plugin hooks included) without publishing, answering `{ ok: true }` or the error publishing would give: use it to check a document will publish before asking someone to publish it. See `vibe-cms docs publishing`.
 - Media fields take `{ asset: "<id>" }` plus their per-usage fields (like `alt`): upload with `assets_upload` (file as `{ name, type?, base64 }`) first. See `vibe-cms docs media`.
 - References take document IDs (`vibe-cms docs references`); translations take a `locale` (`vibe-cms docs localization`).
+- Link fields take `{ to: { type, id }, anchor? }` for a page on the site, or `{ href }` for a URL where the field allows one. `links_match` turns a path into the link for the document there; `links_search` finds documents to link to (`vibe-cms docs links`).
 - Deleting moves things to the trash; `trash_purge` and `trash_empty` can't be undone.
 
 ## Errors
