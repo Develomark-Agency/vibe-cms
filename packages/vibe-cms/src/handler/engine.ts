@@ -18,7 +18,7 @@ import type {
   TextSchema,
   UnionSchema
 } from "../schema/types.ts";
-import { findReferences, hasLinks, isAssetValue, isRecord, mapLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type FoundReference, type Issue } from "../schema/validate.ts";
+import { findReferences, hasLinks, hasTextLinks, isAssetValue, isRecord, mapLinks, readTextLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type FoundReference, type Issue } from "../schema/validate.ts";
 import { applies, describeCondition, inactiveFields, matches, stripInactive, type Condition as FieldCondition } from "../schema/conditions.ts";
 import { exclusiveFields, hasWhere } from "../schema/lists.ts";
 import { documentLink, isExternalHref, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../links.ts";
@@ -509,7 +509,7 @@ export function documentStatus(row: { published: string | null, pending?: number
 function parseCopy(schema: ObjectSchema, json: string): DocumentData;
 function parseCopy(schema: ObjectSchema, json: string | null): DocumentData | null;
 function parseCopy(schema: ObjectSchema, json: string | null): DocumentData | null {
-  return json === null ? null : withPositionalKeys(schema, JSON.parse(json) as DocumentData);
+  return json === null ? null : withPositionalKeys(schema, readTextLinks(schema, JSON.parse(json)) as DocumentData);
 }
 
 /** A branch row as the merge sees it. */
@@ -740,6 +740,7 @@ export class Engine {
     docs = await this.resolveAssets(schema, docs);
     // Each block with a Section ID comes back with its ID as `anchor`: the typed one, else its default.
     if(hasSections(schema)) docs = docs.map(doc => resolveSections(schema, doc));
+    if(hasTextLinks(schema)) docs = await this.matchTextLinks(schema, docs, locale, drafts);
     if(hasLinks(schema)) docs = await this.resolveLinks(schema, docs, locale, drafts);
     if(args.with) await this.expand(type, docs, args.with, locale, drafts);
     if(this.state.plugins.has.read) {
@@ -816,7 +817,7 @@ export class Engine {
   }
 
   private toDoc(row: WorkingRow, drafts: boolean): Doc {
-    const data = JSON.parse((drafts ? row.draft : row.published) ?? "{}") as DocumentData;
+    const data = readTextLinks(getSchema(this.config, row.type), JSON.parse((drafts ? row.draft : row.published) ?? "{}")) as DocumentData;
     return {
       ...data,
       id: row.id,
@@ -1011,6 +1012,33 @@ export class Engine {
     }) as Doc);
   }
 
+  /**
+   * In link fields that read text (`fromText`), a URL that's a path a document lives at becomes a link to that
+   * document, as the link picker would have stored it: text saved before the field was a link then follows the page
+   * when it moves once it's saved again. Other URLs stay as they are.
+   */
+  async matchTextLinks<T>(schema: ObjectSchema, values: T[], locale: string, drafts: boolean): Promise<T[]> {
+    const paths = new Set<string>();
+    function candidate(value: { readonly [key: string]: unknown }, field: AnySchema): string | undefined {
+      if(field.type !== "link" || !(field as LinkSchema).fromText || linkTarget(value)) return undefined;
+      return typeof value.href === "string" && /^(\/|https?:\/\/)/i.test(value.href.trim()) ? value.href.trim() : undefined;
+    }
+    for(const value of values) {
+      mapLinks(schema, value, (link, kind, field) => {
+        const href = kind === "field" ? candidate(link, field) : undefined;
+        if(href) paths.add(href);
+        return link;
+      });
+    }
+    if(paths.size === 0) return values;
+    const found = new Map<string, { to: LinkTarget, anchor?: string } | null>();
+    for(const href of paths) found.set(href, await this.linkFor(href, { locale, drafts }));
+    return values.map(value => mapLinks(schema, value, (link, kind, field) => {
+      const href = kind === "field" ? candidate(link, field) : undefined;
+      return (href && found.get(href)) || link;
+    }) as T);
+  }
+
   /** Addresses already worked out in this request, by locale, drafts and document. */
   private linkCache = new Map<string, string | null>();
 
@@ -1076,6 +1104,8 @@ export class Engine {
     if(rows.length === 0) throw new HttpError(404, "Document not found");
     const schema = getSchema(this.config, type);
     const row = rows.find(r => r.locale === locale);
+    // The editor shows text a link field read (`fromText`) as the link saving it will store.
+    const copies = await this.matchTextLinks(schema, [row?.draft ? parseCopy(schema, row.draft) : null, row?.published ? parseCopy(schema, row.published) : null], locale, true);
     const scheduled = await this.orm.select().from(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale)));
     const open = row ? await this.branchRows(id, locale) : [];
     const own = open.find(b => b.owner === this.owner);
@@ -1086,8 +1116,8 @@ export class Engine {
       locale,
       exists: Boolean(row),
       locales: rows.map(r => ({ locale: r.locale, status: documentStatus(r), updatedAt: iso(r.updated_at)! })),
-      draft: row?.draft ? parseCopy(schema, row.draft) : null,
-      published: row?.published ? parseCopy(schema, row.published) : null,
+      draft: copies[0] ?? null,
+      published: copies[1] ?? null,
       status: row ? documentStatus(row) : null,
       publishedVer: row?.published_ver ?? null,
       baseVer: own ? own.base_ver : row?.published_ver ?? null,

@@ -63,9 +63,14 @@ function mark(value: string | undefined): SafeHtml {
   return raw(value === undefined ? "" : ` data-vibe-field="${escape(value)}"`);
 }
 
+/** A button's address: its link's `href`, or text from before buttons were links (data that wasn't read through a query). */
+function buttonHref(link: { href: string | null } | string | null | undefined): string | null | undefined {
+  return typeof link === "string" ? link : link?.href;
+}
+
 function buttons(list: Of<"hero">["buttons"]): SafeHtml {
   if(list.length === 0) return html``;
-  return html`<div class="vb-buttons">${field.entries(list).map(([b, attr]) => html`<a class="vb-button vb-button--${b.style}" href="${url(b.href)}"${mark(attr("label"))}>${b.label}</a>`)}</div>`;
+  return html`<div class="vb-buttons">${field.entries(list).map(([b, attr]) => html`<a class="vb-button vb-button--${b.style}" href="${url(buttonHref(b.href))}"${mark(attr("label"))}>${b.label}</a>`)}</div>`;
 }
 
 /** ` id="…"` for a block with a Section ID, so links to `#id` jump to it; nothing otherwise. */

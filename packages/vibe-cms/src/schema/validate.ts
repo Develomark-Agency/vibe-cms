@@ -221,6 +221,8 @@ function checkLink(s: LinkSchema, value: unknown, path: Path, issues: Issue[], o
     return value;
   }
   const allowed = s.to?.length ? s.to.map(type => `a ${type}`).join(" or ") : "a page on this site";
+  // Text saved before the field was a link reads as a URL; the engine has already matched paths to documents.
+  if(s.fromText && typeof value === "string" && value.trim() !== "") value = { href: value };
   if(!isRecord(value)) return fail(s.external ? "Must be a link: a document or a URL" : "Must be a link to a document");
   if(value.to !== undefined && value.to !== null) {
     const to = value.to;
@@ -406,6 +408,67 @@ export function mapLinks(
   }
 }
 
+/**
+ * Gives a link field that reads text (`fromText`) its stored plain strings as links: `"/contact"` →
+ * `{ href: "/contact" }`. Strings that were saved before the field was a link; everything else is left alone.
+ * The engine then turns site paths that a document owns into links to that document.
+ */
+export function readTextLinks(schema: AnySchema, value: unknown): unknown {
+  if(value === undefined || value === null || isBinding(value) || !hasTextLinks(schema)) return value;
+  switch(schema.type) {
+    case "optional":
+      return readTextLinks((schema as OptionalSchema).inner, value);
+    case "link":
+      return typeof value === "string" ? textLink(value) : value;
+    case "array":
+      return Array.isArray(value) ? value.map(item => readTextLinks((schema as ArraySchema).item, item)) : value;
+    case "record":
+      return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, readTextLinks((schema as RecordSchema).value, item)])) : value;
+    case "asset":
+    case "object": {
+      if(!isRecord(value)) return value;
+      const shape = schema.type === "asset" ? (schema as AssetSchema).fields : (schema as ObjectSchema).shape;
+      const out: { [key: string]: unknown } = { ...value };
+      for(const [key, field] of Object.entries(shape)) {
+        if(key in out && hasTextLinks(field)) out[key] = readTextLinks(field, out[key]);
+      }
+      return out;
+    }
+    case "union": {
+      const option = pickUnionOption(schema as UnionSchema, value);
+      return option ? readTextLinks(option, value) : value;
+    }
+    default:
+      return value;
+  }
+}
+
+/** A string stored in a `fromText` link field, as a link value. Empty text is no link. */
+function textLink(text: string): { href: string } | undefined {
+  return text.trim() === "" ? undefined : { href: text.trim() };
+}
+
+const textLinkSchemas = new WeakMap<AnySchema, boolean>();
+
+/** Whether a schema holds a link field with `fromText`. */
+export function hasTextLinks(schema: AnySchema): boolean {
+  const known = textLinkSchemas.get(schema);
+  if(known !== undefined) return known;
+  let found: boolean;
+  switch(schema.type) {
+    case "link": found = Boolean((schema as LinkSchema).fromText); break;
+    case "optional": found = hasTextLinks((schema as OptionalSchema).inner); break;
+    case "array": found = hasTextLinks((schema as ArraySchema).item); break;
+    case "record": found = hasTextLinks((schema as RecordSchema).value); break;
+    case "union": found = (schema as UnionSchema).options.some(hasTextLinks); break;
+    case "asset": found = Object.values((schema as AssetSchema).fields).some(hasTextLinks); break;
+    case "object": found = Object.values((schema as ObjectSchema).shape).some(hasTextLinks); break;
+    default: found = false;
+  }
+  textLinkSchemas.set(schema, found);
+  return found;
+}
+
 export function isRefValue(schema: RefSchema, value: unknown): boolean {
   if(schema.to) return typeof value === "string";
   return isRecord(value) && typeof value.type === "string" && typeof value.id === "string";
@@ -456,7 +519,7 @@ export function shapeMismatches(schema: AnySchema, value: unknown, path: Path = 
         if(!isRefValue(s as RefSchema, v)) wrong((s as RefSchema).to ? `a reference to a ${(s as RefSchema).to} (its document ID)` : "a reference ({ type, id })");
         return;
       case "link":
-        if(!isLinkValue(v)) wrong("a link: { to: { type, id } } for a document, or { href } for a URL");
+        if(!isLinkValue(v) && !((s as LinkSchema).fromText && typeof v === "string")) wrong("a link: { to: { type, id } } for a document, or { href } for a URL");
         return;
       case "asset":
         if(!isAssetValue(v)) return void wrong("a media library file ({ asset: \"ast_…\" }, uploaded with assets.upload)");

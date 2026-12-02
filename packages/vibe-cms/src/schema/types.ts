@@ -271,14 +271,20 @@ export interface LinkOptions<To extends string = string, External extends boolea
   /** The collections it may point at. Defaults to every collection whose documents have an address (a `url`). */
   to?: readonly To[],
   /** Also allow URLs: `https://…`, `mailto:…`, `tel:…` (variables work: `tel:{{phone}}`) and site paths like `/search`. */
-  external?: External
+  external?: External,
+  /**
+   * Also read plain text stored before the field was a link (it used to be `v.text()`): a path that a document
+   * lives at becomes a link to it, anything else a URL. Saving stores the link. See `vibe-cms docs links`.
+   */
+  fromText?: boolean
 }
 
 export interface LinkSchema<To extends string = string, External extends boolean = boolean>
   extends BaseSchema<LinkValue<To, External>, ResolvedLink<To>> {
   type: "link",
   to?: readonly To[],
-  external?: boolean
+  external?: boolean,
+  fromText?: boolean
 }
 
 /** What's known about a file: image dimensions, plus whatever `media.analyze` plugins report. */
