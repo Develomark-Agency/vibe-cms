@@ -12,7 +12,8 @@ const data: PagePaths = {
     { id: "draft", path: "/services/build", title: "Build", live: false }
   ],
   owned: [{ prefix: "/posts", exact: false, type: "post" }, { prefix: "/contact", exact: true, type: "contact" }],
-  redirects: ["/old-careers"]
+  redirects: ["/old-careers"],
+  patterns: [{ from: "/news/*", to: "/blog/*" }, { from: "/items/{id}", to: "/shop/{id}" }]
 };
 
 describe("cleanPath", () => {
@@ -76,6 +77,12 @@ describe("checkPath", () => {
   test("a new level that isn't a typo is a new group", () => {
     expect(checkPath({ input: "/about/team", data, self: null })).toEqual([{ kind: "new-group", level: "info", group: "/about" }]);
     expect(missingParent(buildTree(data.pages), "/careers/x")).toBeNull();
+  });
+
+  test("a pattern redirect that catches the page is a warning, with where visitors go", () => {
+    expect(checkPath({ input: "/news/today", data, self: null })).toContainEqual({ kind: "covered", level: "warning", from: "/news/*", to: "/blog/today" });
+    expect(checkPath({ input: "/items/42", data, self: null })).toContainEqual({ kind: "covered", level: "warning", from: "/items/{id}", to: "/shop/42" });
+    expect(kinds("/news")).not.toContain("covered");
   });
 
   test("redirects, messy input and moving a live page", () => {

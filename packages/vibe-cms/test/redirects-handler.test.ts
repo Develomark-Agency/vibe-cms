@@ -383,6 +383,7 @@ describe("page paths", () => {
     expect(body.pages.map((p: any) => [p.path, p.title, p.live]).sort()).toEqual([["/about", "About", true], ["/draft", "Draft", false], ["/team", "About", false]]);
     expect(body.owned).toEqual([{ prefix: "/blog", exact: false, type: "post" }]);
     expect(body.redirects).toEqual(["/gone"]);
+    expect(body.patterns).toEqual([{ from: "/old/*", to: "/new/*" }]);
   });
 
   async function move(id: string, path: string, redirect = false) {
@@ -402,7 +403,7 @@ describe("page paths", () => {
     expect((await t.visit("/promo")).status).toBe(200);
     expect(await rule("/promo")).toMatchObject({ to: "/elsewhere", pausedBy: id });
     // A paused rule isn't offered as a redirect the path picker should warn about.
-    expect((await t.api("/api/actions/pages.paths", { method: "POST", json: {} })).body.redirects).toEqual([]);
+    expect((await t.api("/api/actions/pages.paths", { method: "POST", json: {} })).body).toMatchObject({ redirects: [], patterns: [] });
     await t.api(`/api/documents/page/${id}/unpublish`, { method: "POST", json: {} });
     expect(await rule("/promo")).toMatchObject({ pausedBy: null });
     expect((await t.visit("/promo")).status).toBe(301);

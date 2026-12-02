@@ -6,6 +6,8 @@
  * its own, like /careers when only /careers/drivers exists) are worked out from the paths, never stored.
  */
 
+import { RedirectIndex } from "./redirects.ts";
+
 /** A page, or an unpublished draft of one, at a path. A page with a draft elsewhere is listed at both. */
 export interface PagePath {
   id: string,
@@ -26,8 +28,10 @@ export interface OwnedPath {
 export interface PagePaths {
   pages: PagePath[],
   owned: OwnedPath[],
-  /** Paths an exact redirect starts at. */
-  redirects: string[]
+  /** Paths an exact redirect in effect starts at. */
+  redirects: string[],
+  /** Redirects in effect that match many paths (`/blog/*`, `/items/{id}`), which catch pages under them. */
+  patterns: Array<{ from: string, to: string }>
 }
 
 /** A path segment as the `path` format takes it: lowercase letters and numbers, joined by `-`, `_` or `.`. */
@@ -173,6 +177,7 @@ export type PathVerdict =
   | { kind: "taken", level: "error", page: PagePath }
   | { kind: "owned", level: "error", owner: OwnedPath }
   | { kind: "redirect", level: "warning" }
+  | { kind: "covered", level: "warning", from: string, to: string }
   | { kind: "typo", level: "warning", missing: string, suggestion: string, fixed: string }
   | { kind: "new-group", level: "info", group: string }
   | { kind: "move", level: "info", from: string };
@@ -208,9 +213,24 @@ export function checkPath({ input, data, self, live, tree }: CheckInput): PathVe
     }
   }
   if(data.redirects.includes(path)) verdicts.push({ kind: "redirect", level: "warning" });
+  else {
+    const caught = coveringRedirect(path, data.patterns);
+    if(caught) verdicts.push({ kind: "covered", level: "warning", ...caught });
+  }
   if(live && live !== path) verdicts.push({ kind: "move", level: "info", from: live });
   const order = { error: 0, warning: 1, info: 2 } as const;
   return verdicts.sort((a, b) => order[a.level] - order[b.level]);
+}
+
+/**
+ * The pattern redirect that would send visitors to `path` elsewhere, and where to. Redirects run before
+ * the site's pages, so a page there can't be reached; unlike an exact redirect, publishing doesn't pause it.
+ */
+export function coveringRedirect(path: string, patterns: PagePaths["patterns"]): { from: string, to: string } | null {
+  if(!patterns.length) return null;
+  const index = new RedirectIndex(patterns.map((rule, i) => ({ id: String(i), from: rule.from, to: rule.to, status: 301, keepQuery: false })));
+  const found = index.match(path);
+  return found ? { from: found.rule.from, to: found.target } : null;
 }
 
 /** The highest level above `path` that has nothing at it yet, or null when its parent exists. */

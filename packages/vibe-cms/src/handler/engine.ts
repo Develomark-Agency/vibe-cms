@@ -2664,7 +2664,7 @@ export class Engine {
    */
   async pagePaths(localeInput?: string): Promise<PagePaths> {
     const type = pagesType(this.config);
-    if(!type) return { pages: [], owned: [], redirects: [] };
+    if(!type) return { pages: [], owned: [], redirects: [], patterns: [] };
     require(this.state, this.scope.session, { action: "read", type });
     const locale = this.locale(localeInput);
     const title = titleField(this.config, type);
@@ -2690,8 +2690,11 @@ export class Engine {
       .where(and(eq(documents.type, type), eq(branches.locale, locale))).limit(5000);
     for(const draft of drafts) add(draft.id, draft.data, false);
     const owned = this.ownedPaths(type);
-    const redirects = (await this.state.redirects.all()).filter(rule => !rule.paused_by).map(rule => rule.from).filter(from => !isDynamic(from));
-    return { pages: [...pages.values()], owned, redirects };
+    const rules = (await this.state.redirects.all()).filter(rule => !rule.paused_by);
+    const redirects = rules.filter(rule => !isDynamic(rule.from)).map(rule => rule.from);
+    // Rules that also ask for query parameters only catch some visits, so they don't hide a page.
+    const patterns = rules.filter(rule => isDynamic(rule.from) && !rule.from.includes("?")).map(rule => ({ from: rule.from, to: rule.to }));
+    return { pages: [...pages.values()], owned, redirects, patterns };
   }
 
   /** The addresses other collections' `url` or `preview` templates claim, which the pages collection's pages can't take. */
