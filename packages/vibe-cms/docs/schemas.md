@@ -10,6 +10,8 @@ import v from "vibe-cms/schema";
 
 ## Modelling content
 
+This section is the short version. `vibe-cms docs modeling` says which field to use for which data, what to avoid, and has worked models for business profiles, services, locations, team and testimonials, blogs and navigation: read it before designing a site's content types.
+
 A content type describes one kind of thing, and each document is one of them. The more of a site's content lives in typed fields, the more the CMS can do with it: queries filter and sort by fields, references link records together, the editor shows a form shaped to the data, and the same record can appear in many places.
 
 - **Pages** are one content type: the collection whose schema is `pageSchema()` (`vibe-cms docs blocks`), under any name. A site has at most one, available as `config.pages`; without it the site has no Pages area. Each page document is a URL on the site, the home page among them.

@@ -18,9 +18,10 @@ Point the agent at the guides from your project's `AGENTS.md` or `CLAUDE.md`:
 ```md
 This site uses vibe-cms. Before changing vibe-cms.config.ts, plugins or the CMS setup, run
 `bunx vibe-cms docs topics` and read the relevant topic with `bunx vibe-cms docs <topic>`.
+Before designing or changing content types, read `bunx vibe-cms docs modeling`.
 ```
 
-`vibe-cms docs search <words>` finds where something is covered. The guides quote the `examples/` folder in the vibe-cms repository.
+`vibe-cms docs modeling` is the one to read before creating content types or seeding content: it says which field fits which data and the mistakes that cost a migration later. `vibe-cms docs search <words>` finds where something is covered. The guides quote the `examples/` folder in the vibe-cms repository.
 
 ## Content agents on a development site
 
