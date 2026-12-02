@@ -111,7 +111,7 @@ test("a collection's settings are checked against its own schema", () => {
   // @ts-expect-error `title` isn't a field of authors, even though it is one of posts
   defineConfig({ collections: { post: { schema: post }, author: { title: "title", schema: author } } });
   // @ts-expect-error a collection needs its schema
-  expect(() => defineConfig({ collections: { author: { icon: "user-round" } } })).toThrow('content type "author" has no schema');
+  expect(() => defineConfig({ collections: { author: { icon: "user-round" } } })).toThrow("content type \"author\" has no schema");
   // @ts-expect-error "de" isn't one of the locales
   defineConfig({ locales: ["en", "fr"], defaultLocale: "de", collections: { author: { schema: author } } });
   // @ts-expect-error v.ref("authr") points at nothing

@@ -34,7 +34,7 @@ export function RetentionButton({ title, description, days, onSave }: {
       await onSave(parsed);
       toast.success("Saved");
       setOpen(false);
-    } catch(error) {
+    } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Something went wrong");
     } finally {
       setSaving(false);

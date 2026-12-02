@@ -35,7 +35,9 @@ function setup() {
     const response = await vibe.handle(new Request(`https://site.test/_vibe${path}`, { method: init.method, headers, body: init.json !== undefined ? JSON.stringify(init.json) : undefined }), env, ctx as never);
     return { status: response.status, body: await response.json() as any };
   }
-  const visit = (path: string, method = "GET") => worker.fetch(new Request(`https://site.test${path}`, { method }), env, ctx as never);
+  function visit(path: string, method = "GET") {
+    return worker.fetch(new Request(`https://site.test${path}`, { method }), env, ctx as never);
+  }
   return { env, api, visit, signIn: async () => { token = (await api("/api/session", { method: "POST", json: { dev: true } })).body.token; } };
 }
 
@@ -45,8 +47,9 @@ beforeEach(async () => {
   await t.signIn();
 });
 
-const page = (path: string, visibility?: string, publish = true) =>
-  t.api("/api/documents/page", { method: "POST", json: { data: { title: "Page", path, ...(visibility ? { visibility } : {}), blocks: [] }, publish } });
+function page(path: string, visibility?: string, publish = true) {
+  return t.api("/api/documents/page", { method: "POST", json: { data: { title: "Page", path, ...(visibility ? { visibility } : {}), blocks: [] }, publish } });
+}
 
 describe("hidden pages", () => {
   test("a published page set to noindex gets the header; other pages don't", async () => {

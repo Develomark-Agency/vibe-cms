@@ -34,19 +34,19 @@ const DEV_CRON_MS = 60_000;
 /** Calls the Worker's scheduled handler (Cloudflare's local-dev endpoint) every minute until the server closes. */
 function startDevCron(server: ViteDevServer) {
   let running = false;
-  const tick = async () => {
+  async function tick() {
     const base = server.resolvedUrls?.local[0];
     if(running || !base) return;
     running = true;
     try {
       const response = await fetch(new URL("/cdn-cgi/handler/scheduled", base), { signal: AbortSignal.timeout(DEV_CRON_MS) });
       if(!response.ok) console.warn(`vibe-cms: dev cron got ${response.status}; scheduled publishing won't run until the dev server runs a Worker. Disable with vibe({ devCron: false }).`);
-    } catch(error) {
+    } catch (error) {
       console.warn("vibe-cms: dev cron failed:", (error as Error).message);
     } finally {
       running = false;
     }
-  };
+  }
   const timer = setInterval(() => void tick(), DEV_CRON_MS);
   timer.unref();
   server.httpServer?.once("listening", () => void tick());

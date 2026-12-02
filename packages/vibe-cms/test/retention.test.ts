@@ -68,7 +68,9 @@ describe("trash retention", () => {
   });
 
   test("is changed only by roles that have manageTrash; siteSettings doesn't give it", async () => {
-    const change = async (name: string) => (await t.api("/api/trash/retention", { method: "PUT", token: await t.token({ sub: name, roles: [name] }), json: { days: 10 } })).status;
+    async function change(name: string) {
+      return (await t.api("/api/trash/retention", { method: "PUT", token: await t.token({ sub: name, roles: [name] }), json: { days: 10 } })).status;
+    }
     expect(await change("trashKeeper")).toBe(200);
     expect(await change("janitor")).toBe(200);
     expect(await change("webmaster")).toBe(403);
@@ -103,7 +105,9 @@ describe("activity retention", () => {
   });
 
   test("is changed only by roles that have manageActivity; siteSettings doesn't give it", async () => {
-    const change = async (name: string) => (await t.api("/api/activity/retention", { method: "PUT", token: await t.token({ sub: name, roles: [name] }), json: { days: 120 } })).status;
+    async function change(name: string) {
+      return (await t.api("/api/activity/retention", { method: "PUT", token: await t.token({ sub: name, roles: [name] }), json: { days: 120 } })).status;
+    }
     expect(await change("activityKeeper")).toBe(200);
     expect(await change("janitor")).toBe(200);
     expect(await change("webmaster")).toBe(403);
@@ -114,7 +118,9 @@ describe("activity retention", () => {
 
 describe("permissions", () => {
   const access = { config, roles: { map: siteRoles } };
-  const as = (name: string) => ({ sub: name, roles: [name] });
+  function as(name: string) {
+    return { sub: name, roles: [name] };
+  }
 
   test("the summary tells the editor what to show", () => {
     expect(permissionSummary(access, as("webmaster"))).toMatchObject({ trash: false, activityRetention: false });
@@ -136,8 +142,9 @@ describe("permissions", () => {
 });
 
 describe("scheduled backups access", () => {
-  const set = async (name: string, enabled: boolean) =>
-    (await t.api("/api/site/backup-access", { method: "PUT", token: await t.token({ sub: name, roles: [name] }), json: { enabled } })).status;
+  async function set(name: string, enabled: boolean) {
+    return (await t.api("/api/site/backup-access", { method: "PUT", token: await t.token({ sub: name, roles: [name] }), json: { enabled } })).status;
+  }
 
   test("is off by default, reported on the site, and changed by an owner-level session", async () => {
     expect((await t.api("/api/site", { token: dev })).body.backups).toBe(false);

@@ -48,7 +48,7 @@ if(!values["skip-ci-check"] && !values["no-push"]) {
   await git("push", "origin", branch);
   try {
     await waitForCi(await git("rev-parse", "HEAD"));
-  } catch(e) {
+  } catch (e) {
     fail(`${(e as Error).message} Nothing was bumped or tagged. Pass --skip-ci-check to release anyway.`);
   }
 }
