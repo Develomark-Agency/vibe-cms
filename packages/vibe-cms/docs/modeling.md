@@ -1,0 +1,346 @@
+# Modeling content
+
+How to choose fields and content types for a site: which kind of data takes which field, the mistakes that cost a migration later, and worked models for the content most business sites share.
+
+The guides explain every field type (`vibe-cms docs schemas`). This one is about choosing between them. Content types are code, and changing them after the site has content means migrating that content (`vibe-cms docs schema-changes`), so get the model right before you import or seed anything.
+
+A good model has one place for each fact. Editors change a fact in that place, and every page that shows it follows.
+
+## This data, that field
+
+| Data | Use |
+|---|---|
+| A link to another document (a page, a post, a service) | `v.ref()`, or a rich text link with `to`. Never a path string. |
+| A fixed set of choices the code relies on (a state, a status, a day of the week) | `v.enum` with `labels`, defined once and shared. |
+| A set of choices editors manage (categories, tags, locations) | A collection, referenced with `v.ref()`. |
+| Editor-controlled order | A `v.array(v.ref(...))` list on the owner: a singleton, or the parent document. Never a number field. |
+| A value repeated across content (phone, prices, rating) | A variable (`vibe-cms docs variables`). |
+| A value worked out from other fields | Don't store it. Work it out where it's used, or keep it in a `readOnly` field that a plugin fills. |
+| Contact details, socials, hours, payment methods | One settings singleton, structured: an object per address, a list of objects per set of hours. Not one free-text box. |
+| Copy the site shows (headlines, button labels, the brand name) | Content or settings. Not strings in components. |
+| One thing that exists once (navigation, footer, business profile) | A collection with `singleton: true`. |
+| A page editors compose and give a URL | The one `pageSchema()` collection (`vibe-cms docs blocks`). |
+| Anything with a URL that isn't a page (service, post, location) | A collection with a `url` template, so redirects know where it lives. |
+
+## Anti-patterns
+
+Each of these has been built, shipped and migrated away from. What goes wrong comes first, then the fix.
+
+### An internal link stored as a path string
+
+`href: v.text()` holding `"/services/cleaning"`. When the page moves or is renamed, every link to it breaks, and nothing says which ones. Store a reference (`v.ref("page")`, or a union of a page reference and an external URL) and look the path up when rendering. In rich text, links to documents already work this way (`vibe-cms docs rich-text`). The reference check also refuses to delete a page something still links to.
+
+### Hand-typed order numbers
+
+`order: v.number()`, with editors typing 1, 2, 3. Numbers collide, leave gaps and need renumbering when something is inserted. Let the owner hold the order: a category has `services: v.array(v.ref("service"))`, a navigation singleton has `items`. The list is the order, and `with` returns the items in it.
+
+### A parent and child guessed from path prefixes, or anything matched by its text
+
+Treating `/services/cleaning` as a child of `/services` by splitting the path. It breaks as soon as a page is renamed, and the "parent" might not exist. Matching a heading's text to a link target has the same problem: change the words and the link is dead. Make the relationship a field: `parent: v.optional(v.ref("page"))`, or better, the list on the parent (`children: v.array(v.ref("page"))`).
+
+### Free text where an enum or reference fits
+
+A state typed as "CT", "Ct." or "Connecticut" can't be filtered, grouped or sorted. A `v.enum` with `labels` stores one value and shows the readable name. If editors need to add choices, make it a collection instead.
+
+### The same fact stored more than once
+
+Opening hours typed into the footer, the contact page and the business profile. FAQs kept as a collection *and* as inline arrays on service pages. A `region` field next to the `state` that determines it. Each copy goes stale on its own. Keep the fact in one place and reference it, use a variable for short values, and work out derived values where they're used.
+
+### Two fields that can contradict each other
+
+`hasPage: false` next to filled-in page content, or `endDate` earlier than `startDate`. The model allows a state that means nothing. Make the second field's existence the first: `page: v.optional(v.object({…}))` is a page when present and not when absent.
+
+### Choice labels copied into components
+
+A list of options (`["Weekly", "Monthly"]`) in the schema, and the same strings again in a React component to show them. Define the values once, in a constant the schema and the component both import (like `STATES` below), or make the choices a collection and render what the query returns.
+
+### Copy, the brand name and links hardcoded in components
+
+`<h1>Welcome to Acme Plumbing</h1>` in a template. The next rebrand is a code change and a deploy. Put what the site says in content or settings. The brand name is `{{global.site.name}}` or a field on the business profile, and links are references.
+
+## Worked examples
+
+Most business sites share the same concepts, whatever the industry. These models cover them. Each has the config, how a page reads it and what it avoids. All of them are one config, checked by the type checker: `examples/schemas/src/modeling.ts`, read by `examples/schemas/src/modeling-queries.ts`. Take the parts you need.
+
+### Business profile
+
+A settings singleton for the structured facts, and variables for short values that appear inside text.
+
+```ts
+// examples/schemas/src/modeling.ts
+  // A value repeated across content: set once on the Variables page, used as {{phone}} anywhere.
+  variables: {
+    phone: v.text({ label: "Phone" }),
+    email: v.text({ format: "email" }),
+    rating: v.object({ average: v.number({ min: 0, max: 5 }), count: v.number({ integer: true }) })
+  },
+```
+
+```ts
+// examples/schemas/src/modeling.ts
+    // Business profile: one structured document, read by every page that needs it.
+    business: {
+      singleton: true,
+      label: "Business profile",
+      schema: v.object({
+        legalName: v.text(),
+        tagline: v.optional(v.text()),
+        address: v.object({ line1: v.text(), city: v.text(), state: v.enum(STATES), postcode: v.text() }),
+        hours: v.array(v.object({
+          day: v.enum(DAYS, { labels: { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" } }),
+          opens: v.text({ pattern: "^\\d{2}:\\d{2}$" }),
+          closes: v.text({ pattern: "^\\d{2}:\\d{2}$" })
+        })),
+        socials: v.array(v.object({ network: v.enum(["facebook", "instagram", "linkedin", "x", "youtube"]), url: v.text({ format: "url" }) })),
+        paymentMethods: v.array(v.enum(["cash", "card", "check", "transfer"]))
+      })
+    },
+```
+
+Pages read the profile with one query:
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+}
+
+export async function businessProfile(cms: Cms) {
+  // A singleton is read with findFirst().
+```
+
+Text anywhere can say `Call {{phone}}` and the editor shows a chip that follows the variable.
+
+Avoids: hours as one free-text box (they're a list of day, opens and closes, so a page can show "Open now" or group days); the phone number retyped on every page; payment methods and socials as unvalidated text (they're enums and URLs).
+
+### Services with categories
+
+A category owns its member list, and so its order. A service doesn't point back at its category: a service belongs to one category, and the category's list is the only place that says so.
+
+```ts
+// examples/schemas/src/modeling.ts
+    // Services with categories: the category owns its list, so its order is the list's order.
+    serviceCategory: {
+      label: "Service categories",
+      schema: v.object({
+        name: v.text({ min: 1 }),
+        summary: v.optional(v.text({ multiline: true })),
+        services: v.array(v.ref("service"))
+      })
+    },
+    service: {
+      url: "/services/{slug}",
+      schema: v.object({
+        name: v.text({ min: 1 }),
+        slug: v.text({ format: "slug", unique: true, indexed: true }),
+        summary: v.text({ multiline: true, max: 280 }),
+        body: richText(),
+        photo: v.optional(image()),
+        faqs: v.array(v.ref("faq"))
+      })
+    },
+    faq: {
+      title: "question",
+      schema: v.object({ question: v.text(), answer: richText({ toolbar: "minimal" }) })
+    },
+```
+
+A category page lists its services in the editors' order, and a service page finds its category by filtering on the list:
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+}
+
+export async function servicesByCategory(cms: Cms) {
+  // `with` expands the category's references, in the order editors put them in.
+  return cms.query(serviceCategory).findMany({ with: { services: true } });
+}
+
+export async function serviceWithFaqs(cms: Cms, slug: string) {
+  const found = await cms.query(service).findFirst({ where: eq(service.slug, slug), with: { faqs: true } });
+  if(!found) return null;
+  const [category, reviews] = await cms.batch([
+    // Which category lists this service: filter on the array of references.
+    cms.query(serviceCategory).findFirst({ where: has(serviceCategory.services, found.id) }),
+    cms.query(testimonial).findMany({ where: eq(testimonial.service, found.id) })
+  ]);
+```
+
+Avoids: a `category` text field on the service; an `order` number on both; FAQs typed again on every service (they're one collection, referenced).
+
+To refuse a service that two categories both list, add a check that queries the other categories: `vibe-cms docs server-hooks` has it as a recipe.
+
+### Locations and service areas
+
+A state is an enum, the region comes from the state, and a location's own page is an optional object.
+
+```ts
+// examples/schemas/src/modeling.ts
+    // Locations: an enum for the state, an optional page object for the location's own page.
+    location: {
+      url: "/locations/{slug}",
+      schema: v.object({
+        name: v.text({ min: 1 }),
+        slug: v.text({ format: "slug", unique: true, indexed: true }),
+        state: v.enum(STATES, { labels: { CT: "Connecticut", MA: "Massachusetts", NY: "New York", RI: "Rhode Island" }, indexed: true }),
+        serves: v.array(v.text(), { label: "Towns served" }),
+        // Present means the location has a page. There is no `hasPage` flag to contradict it.
+        page: v.optional(v.object({ headline: v.text(), body: richText(), photo: v.optional(image()) }))
+      })
+    },
+```
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+// The region is worked out from the state, not stored next to it.
+const REGION: Record<(typeof STATES)[number], string> = { CT: "New England", MA: "New England", RI: "New England", NY: "Mid-Atlantic" };
+export function regionOf(state: (typeof STATES)[number]): string {
+```
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+}
+
+export async function locationsInState(cms: Cms, state: (typeof STATES)[number]) {
+```
+
+Avoids: free-text states; a stored `region` that can disagree with the state (if you need to filter by region, have a plugin fill a `readOnly` field: `vibe-cms docs server-hooks`); `hasPage` next to page content. The location's page exists when `page` does, and its address comes from the `url` template.
+
+### Team members, testimonials and FAQs
+
+One collection for each, referenced where they're shown.
+
+```ts
+// examples/schemas/src/modeling.ts
+    faq: {
+      title: "question",
+      schema: v.object({ question: v.text(), answer: richText({ toolbar: "minimal" }) })
+    },
+```
+
+```ts
+// examples/schemas/src/modeling.ts
+    // People and proof: one collection each, referenced where shown.
+    teamMember: {
+      title: "name",
+      schema: v.object({ name: v.text(), role: v.text(), photo: v.optional(image()), bio: v.optional(richText()) })
+    },
+    testimonial: {
+      title: "author",
+      schema: v.object({
+        quote: v.text({ multiline: true }),
+        author: v.text(),
+        rating: v.optional(v.number({ integer: true, min: 1, max: 5 })),
+        service: v.optional(v.ref("service"))
+      })
+    },
+```
+
+A block or page that shows chosen people holds `v.array(v.ref("teamMember"))`, so editors pick and order them there. Pages that show everyone query the collection:
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+}
+
+export async function team(cms: Cms) {
+```
+
+Avoids: team members written as a block of text; testimonials copied between pages; FAQs both as a collection and inline arrays; a testimonial's service as a typed name (it's a reference).
+
+### Blog posts with tags
+
+Tags are documents, so "News", "news" and "New" can't become three tags.
+
+```ts
+// examples/schemas/src/modeling.ts
+    // Blog: tags are documents, so a typo can't make a second tag.
+    tag: { schema: v.object({ name: v.text({ min: 1 }), slug: v.text({ format: "slug", unique: true }) }) },
+    post: {
+      url: "/blog/{slug}",
+      schema: v.object({
+        title: v.text({ min: 1 }),
+        slug: v.text({ format: "slug", unique: true, indexed: true }),
+        publishedAt: v.date({ indexed: true }),
+        body: richText(),
+        tags: v.array(v.ref("tag"))
+      })
+    },
+```
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+}
+
+export async function postsWithTag(cms: Cms, tagSlug: string) {
+  const found = await cms.query(tag).findFirst({ where: eq(tag.slug, tagSlug) });
+  if(!found) return [];
+  return cms.query(post).findMany({
+    where: and(has(post.tags, found.id), lte(post.publishedAt, new Date())),
+    orderBy: [desc(post.publishedAt)],
+    with: { tags: true }
+```
+
+Avoids: tags as `v.array(v.text())`, which can't be renamed in one place or listed with their own pages; `/blog/{slug}` kept in components instead of the `url` template.
+
+### Navigation and footer
+
+Singletons whose links are references.
+
+```ts
+// examples/schemas/src/modeling.ts
+// A link is a reference, never a path string. `v.ref("page")` follows the page when it moves.
+const link = v.union([
+  v.object({ kind: v.literal("page"), page: v.ref("page") }, { label: "Page on this site" }),
+  v.object({ kind: v.literal("external"), url: v.text({ format: "url" }) }, { label: "Web address" })
+]);
+```
+
+```ts
+// examples/schemas/src/modeling.ts
+    // Navigation and footer: singletons whose links are references.
+    navigation: {
+      singleton: true,
+      schema: v.object({ items: v.array(v.object({ label: v.text(), link })) })
+    },
+    footer: {
+      singleton: true,
+      schema: v.object({
+        columns: v.array(v.object({ heading: v.text(), links: v.array(v.object({ label: v.text(), link })) })),
+        legal: v.optional(v.text({ multiline: true }))
+      })
+    }
+```
+
+References nested inside objects and unions are stored as IDs and `with` doesn't expand them, so resolve them in one query for all the links:
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+}
+
+/** Navigation links are references nested in objects, which `with` doesn't expand: resolve them in one query. */
+export async function navigationLinks(cms: Cms) {
+  const nav = await cms.query(navigation).findFirst();
+  const items = nav?.items ?? [];
+  const ids = items.flatMap(item => (item.link.kind === "page" ? [item.link.page] : []));
+  const pages = await cms.query(page).findMany({ where: inArray(page.id, ids) });
+  const paths = new Map(pages.map(p => [p.id, p.path]));
+  return items.flatMap(item => {
+    const href = item.link.kind === "page" ? paths.get(item.link.page) : item.link.url;
+    // A page that is unpublished or deleted has no path: leave the item out rather than link to `#`.
+    return href ? [{ label: item.label, href }] : [];
+```
+
+Avoids: links as path strings that break when a page moves; a link to a page nobody can reach (an unpublished page drops out instead of rendering `#`); labels and link lists hardcoded in the layout.
+
+## Review before seeding
+
+Before you import or seed content, check the model against this guide:
+
+- Every link between documents is a reference, not a path or a title.
+- Every choice the code relies on is an enum, and every choice editors manage is a collection.
+- Nothing is stored twice, and nothing is stored that can be worked out.
+- No two fields can contradict each other.
+- Order lives in a list on the owner, not in a number field.
+- Anything repeated across the site is a variable or a settings field.
+- Nothing the site says is hardcoded in a component.
+- Every collection with its own page has a `url` template.
+
+Seeding fills the model with content, and every later change to the model has to migrate that content: renaming or retyping a field, splitting a text field into a reference, or turning an array of strings into references. `vibe-cms docs schema-changes` covers each case, and a backfill script is the way out when it can't be avoided. It's cheaper to fix the model first.

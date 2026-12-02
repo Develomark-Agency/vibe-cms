@@ -12,7 +12,9 @@ Content type definitions for <span style="white-space: nowrap">Vibe CMS</span>, 
 | `src/localization.ts` | Locales, fallback, translator roles |
 | `src/permissions.ts` | What a stored role looks like; roles live on the site, not in the config (sign-in comes from `VIBE_ORG`) |
 | `src/presets.ts` | Rich text, blocks and pages from `vibe-cms/rich-text` and `vibe-cms/blocks` |
+| `src/modeling.ts`, `src/modeling-queries.ts` | Worked models: business profile, services with categories, locations, team and testimonials, blog with tags, navigation and footer, and the queries that read them (`vibe-cms docs modeling`) |
+| `src/rich-text-links.ts` | Rendering rich text with real URLs for links to documents |
 | `src/queries.ts` | Filtering, sorting, paging, counting, batching, drafts, `with` expansions, locales |
 | `src/backfill.ts` | A script that copies a field into a new one after a schema change |
 
-`bun run typecheck` checks them. The guides quote these files: `vibe-cms docs schemas`, `vibe-cms docs queries`.
+`bun run typecheck` checks them. The guides quote these files: `vibe-cms docs schemas`, `vibe-cms docs modeling`, `vibe-cms docs queries`.

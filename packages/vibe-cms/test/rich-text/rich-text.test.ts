@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { validate } from "../../src/schema/index.ts";
 import { fromTiptap, toTiptap } from "../../src/rich-text/editor.admin.tsx";
+import { resetLinkToWarning } from "../../src/rich-text/render.ts";
 import { richText, renderRichText, toPlainText, type RichTextDoc } from "../../src/rich-text/index.ts";
 
 const doc: RichTextDoc = [
@@ -39,4 +40,33 @@ test("renders escaped HTML and plain text", () => {
   expect(html).toContain("&#60;quoted&#62;");
   expect(html).not.toContain("<img");
   expect(toPlainText(doc)).toContain("Some bold and a link to a post");
+});
+
+test("warns once in development about document links without linkTo", () => {
+  const env = (import.meta as { env: Record<string, unknown> }).env;
+  const before = env.DEV;
+  const warn = console.warn;
+  const messages: string[] = [];
+  console.warn = (message: string) => void messages.push(message);
+  try {
+    env.DEV = "true";
+    resetLinkToWarning();
+    expect(renderRichText(doc)).toContain("<a href=\"#post-doc_1\">a post</a>");
+    renderRichText(doc);
+    expect(messages.length).toBe(1);
+    expect(messages[0]).toContain("linkTo");
+
+    // With linkTo, and in production, there's nothing to say.
+    messages.length = 0;
+    resetLinkToWarning();
+    renderRichText(doc, { linkTo: ref => `/${ref.id}` });
+    env.DEV = "false";
+    renderRichText(doc);
+    expect(messages).toEqual([]);
+  } finally {
+    console.warn = warn;
+    if(before === undefined) delete env.DEV;
+    else env.DEV = before;
+    resetLinkToWarning();
+  }
 });

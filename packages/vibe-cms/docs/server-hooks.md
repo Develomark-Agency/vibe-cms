@@ -88,18 +88,80 @@ Throw from `content.beforeWrite`. The API answers 422 with your message (action 
 
 Refusing a publish leaves the saved draft as it is. That includes `documents.create` with `publish: true`: the draft is created, then the publish is refused.
 
-### Test a refusal without publishing
+## Recipes
 
-A dry run runs your check exactly as publishing would, and stores nothing, so there's nothing to clean up but the draft:
+The patterns sites need most. They all come from one plugin, `examples/plugins/src/catalog/plugin.server.ts`, which looks after a service catalogue: a service has a name, a slug and a summary, and a category lists its services.
 
-```bash
-bunx vibe-cms documents create --type post --data '{"title":"Hello forbidden world","slug":"check"}' --site http://localhost:1337
-bunx vibe-cms documents publish --type post --id doc_… --dry-run --site http://localhost:1337
-# ✗ UNPROCESSABLE_CONTENT Remove "forbidden" from the title before publishing
-bunx vibe-cms documents delete --type post --id doc_… --site http://localhost:1337
+### A check that refuses on publish only
+
+Drafts save even when they're incomplete, so a check that should only stop publishing returns early unless `input.action === "publish"`. Test `output.valid` too: a draft that failed validation isn't typed yet, and publishing refuses it anyway. Throw a message that names the document and says how to fix it, since editors read it in the editor and agents read it in the API's 422 answer.
+
+```ts
+// examples/plugins/src/catalog/plugin.server.ts
+    // Only for published content: drafts can be half-done.
+    if(input.action === "publish" && output.type === "service" && output.valid && !output.doc.summary) {
+      throw new Error(`Service "${output.doc.name}" needs a summary before it can be published. Fill in its Summary field.`);
+    }
 ```
 
-Try valid content the same way: `{ "ok": true }` means it would publish. Agents pass `dryRun: true` to `documents_publish`; REST takes it in the body of `POST /_vibe/api/documents/<type>/<id>/publish`.
+The same document saves as a draft with no summary, and `documents.publish` answers `UNPROCESSABLE_CONTENT` with the message.
+
+### A check across documents
+
+Query the other documents with `cms.query(..., { drafts: true })`: a check on what editors have saved has to see unpublished work too, or two drafts can both be published into a conflict. Leave the document being written out of the query (`ne(type.id, input.id)`), and give a `limit` if there can be more than 100 (the default). A service can be in only one category:
+
+```ts
+// examples/plugins/src/catalog/plugin.server.ts
+    // A check across documents: a service can be in only one category.
+    if(output.type !== "serviceCategory" || !output.valid) return;
+    const others = await cms.query(serviceCategory, { drafts: true }).findMany({ where: ne(serviceCategory.id, input.id), limit: 1000 });
+    for(const other of others) {
+      const shared = output.doc.services.find(id => other.services.includes(id));
+      if(!shared) continue;
+      const name = (await cms.query(service, { drafts: true }).findById(shared))?.name ?? shared;
+      throw new Error(`Service "${name}" is already in the category "${other.name}". Remove it from "${output.doc.name}" or from "${other.name}".`);
+    }
+```
+
+Name both documents in the message, so nobody has to hunt for the other category. The check is on the category, because the category owns the list (`vibe-cms docs modeling`).
+
+### Fill in values before validation
+
+`content.beforeValidate` runs on the raw input, before the required-field check, so it can fill a field the editor left empty: here a slug from the name. Pair it with `readOnly` on the field, so editors see the value without typing it:
+
+```ts
+// examples/plugins/src/catalog/plugin.server.ts
+  // Fills the read-only slug from the name, so editors never type it.
+  "content.beforeValidate": (input, output) => {
+    const { doc } = output;
+    if(input.type === "service" && !doc.slug && typeof doc.name === "string") doc.slug = slugify(doc.name);
+  },
+```
+
+```ts
+// examples/plugins/vibe-cms.config.ts
+        // Filled from the name by the catalog plugin, so it's read-only for editors.
+        slug: v.text({ format: "slug", unique: true, readOnly: true }),
+        // Optional while drafting; the catalog plugin requires it to publish.
+        summary: v.optional(v.text({ multiline: true }))
+```
+
+`readOnly` only stops the editor: code, imports and the API still write the field. Declare a field the hook fills in the schema, or it's dropped (see above).
+
+### Test a check
+
+A dry run runs your check exactly as publishing would, and stores nothing, so there's nothing to clean up but the draft. Create a draft that should be refused, dry-run its publish, and confirm the message:
+
+```bash
+bunx vibe-cms documents create --type service --data '{"name":"Deep clean"}' --site http://localhost:1337
+bunx vibe-cms documents publish --type service --id doc_… --dry-run --site http://localhost:1337
+# ✗ UNPROCESSABLE_CONTENT Service "Deep clean" needs a summary before it can be published. Fill in its Summary field.
+bunx vibe-cms documents delete --type service --id doc_… --site http://localhost:1337
+```
+
+Then fix the content and dry-run again: `{ "ok": true }` means it would publish. Deleting the draft moves it to the trash: find it with `bunx vibe-cms trash list` and remove it for good with `bunx vibe-cms trash purge --id <trash id>`.
+
+Agents pass `dryRun: true` to `documents_publish`; REST takes it in the body of `POST /_vibe/api/documents/<type>/<id>/publish`. A hook with side effects of its own should skip them when `input.dryRun` is `true`.
 
 ## `content.afterWrite`
 

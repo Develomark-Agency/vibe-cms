@@ -3,7 +3,10 @@ import { img, imgTag } from "../media/img.ts";
 import type { Block, InlineNode, Mark, RichTextDoc, RichTextOutput, TextNode, VariableNode } from "./schema.ts";
 
 export interface RenderOptions {
-  /** URL for a link to another document. Defaults to `#type-id`. */
+  /**
+   * URL for a link to another document. Without it, such links render as `#type-id` placeholders
+   * that go nowhere (and warn once in development): look the documents up and build real URLs.
+   */
   linkTo?: (ref: { type: string, id: string }) => string
 }
 
@@ -22,9 +25,34 @@ function nodeText(node: TextNode | VariableNode): string {
   return node.kind === "var" ? node.fallback ?? "" : node.text;
 }
 
+let warned = false;
+
+/** Vite sets `import.meta.env.DEV` in development; Bun's env holds it as a string. */
+function isDev(): boolean {
+  try {
+    const dev: unknown = (import.meta as { env?: { DEV?: unknown } }).env?.DEV;
+    return dev === true || dev === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** A document link without `linkTo` renders as `#type-id`: say so once in development, where it's easy to miss. */
+function warnMissingLinkTo(ref: { type: string, id: string }): void {
+  if(warned || !isDev()) return;
+  warned = true;
+  console.warn(`renderRichText: a link to ${ref.type} ${ref.id} rendered as "#${ref.type}-${ref.id}" because no linkTo option was given. Pass linkTo to turn document links into URLs (vibe-cms docs rich-text).`);
+}
+
+/** Lets a test see the warning again. */
+export function resetLinkToWarning(): void {
+  warned = false;
+}
+
 function inline(nodes: InlineNode[], options: RenderOptions): string {
   return nodes.map(node => {
     if(node.kind === "link") {
+      if(node.to && !options.linkTo) warnMissingLinkTo(node.to);
       const href = node.to ? (options.linkTo?.(node.to) ?? `#${node.to.type}-${node.to.id}`) : safeHref(node.href ?? "#");
       const external = /^https?:/i.test(href) ? " rel=\"noopener\"" : "";
       return `<a href="${escape(href)}"${external}>${inline(node.children, options)}</a>`;

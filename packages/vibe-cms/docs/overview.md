@@ -58,7 +58,7 @@ A typical site is built from four kinds of content, each with its own tool:
 | Site-wide values | A `singleton` collection | Navigation, footer, contact details |
 | Images, video and files | Media fields pointing into the media library | A hero image, a team member's photo, a PDF brochure |
 
-Blocks connect them: a page is a list of blocks, and a block can show records from a collection ("the three latest events", "these team members") through references. Custom blocks and your own components are how a site gets its own look while editors keep control of what goes where. Plugins add behaviour around all of it. See `vibe-cms docs blocks`, `vibe-cms docs schemas`, `vibe-cms docs media` and `vibe-cms docs plugins`; `vibe-cms docs astro` shows how routes map URLs to each.
+Blocks connect them: a page is a list of blocks, and a block can show records from a collection ("the three latest events", "these team members") through references. Custom blocks and your own components are how a site gets its own look while editors keep control of what goes where. Before building the content types, read `vibe-cms docs modeling`: which field fits which data, and the models most sites need. Plugins add behaviour around all of it. See `vibe-cms docs blocks`, `vibe-cms docs schemas`, `vibe-cms docs media` and `vibe-cms docs plugins`; `vibe-cms docs astro` shows how routes map URLs to each.
 
 ## Reading content in your site
 
@@ -68,7 +68,7 @@ Blocks connect them: a page is a list of blocks, and a block can show records fr
 
 Run `vibe-cms docs topics` for the full list. The main ones:
 
-- Content: `vibe-cms docs config`, `vibe-cms docs schemas`, `vibe-cms docs media`, `vibe-cms docs references`, `vibe-cms docs localization`, `vibe-cms docs rich-text`, `vibe-cms docs blocks`, `vibe-cms docs schema-changes`
+- Content: `vibe-cms docs config`, `vibe-cms docs schemas`, `vibe-cms docs modeling`, `vibe-cms docs media`, `vibe-cms docs references`, `vibe-cms docs localization`, `vibe-cms docs rich-text`, `vibe-cms docs blocks`, `vibe-cms docs schema-changes`
 - Reading: `vibe-cms docs queries`, `vibe-cms docs http-client`
 - Extending: `vibe-cms docs plugins`, `vibe-cms docs server-hooks`, `vibe-cms docs plugin-routes`, `vibe-cms docs plugin-actions`, `vibe-cms docs admin-extensions`, `vibe-cms docs widgets`
 - Running: `vibe-cms docs getting-started`, `vibe-cms docs deploy`, `vibe-cms docs permissions`, `vibe-cms docs backups`
