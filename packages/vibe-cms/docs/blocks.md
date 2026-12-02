@@ -1,6 +1,6 @@
 # Blocks
 
-Pages built from blocks with `vibe-cms/blocks`: defining blocks, the page schema, block lists as fields, and rendering them with your own components.
+Pages built from blocks with `vibe-cms/blocks`: defining blocks, the page schema, block lists as fields, section IDs links can jump to, and rendering them with your own components.
 
 Blocks are how editors build pages. A site has at most one pages collection: the one whose schema is `pageSchema()`. It can have any name (`page`, `pages`, `sitePages`), and every page editors manage is a document of it, each at its own `path`: `/` for the home page, `/about`, `/services/design`. Editors compose each page from blocks; the site renders them with its own components. A catch-all route renders them all (`vibe-cms docs astro` shows the routing). A site whose routes all live in code simply doesn't use `pageSchema()` and has no Pages area in the editor.
 
@@ -41,7 +41,38 @@ Use blocks in two ways:
 - Using `pageSchema()` is what makes a collection the site's pages, not a field called `path`. `defineConfig` allows one such collection and throws, naming them, when two use it (a type error appears on each `schema:` line too); merge them, or give the extra ones their own schema and a `url` template. The collection is `config.pages` (typed with your blocks, absent without pages), shown first in the editor as **Pages**, and the one the engine uses for automatic redirects and search-engine hiding. A collection with a hand-made `path` field (`format: "path"`) is not pages: `defineConfig` warns about it once, since it needs a `url` for redirects.
 - In the editor, a page's **Path** field suggests existing paths as you type (Tab completes, arrow keys choose, Esc closes) and checks the path under the field: taken by another page (live or in someone's unpublished changes), under an address another collection's `url` or `preview` template uses (`/posts/{slug}` claims what's under `/posts`; both block publishing; a `url` *function* claims nothing, since the CMS can't tell which addresses it returns), a redirect starting there (publishing pauses it while the page lives there), a redirect like `/blog/*` that would send the page's visitors elsewhere (it isn't paused, so the page can't be reached until the redirect changes), a parent that looks like a typo (with a one-click fix), or a new group. Messy input is tidied when you leave the field (`/Now Hiring/` → `/now-hiring`). **Browse** opens the Place page dialog: the site as columns, where you move and rename a page by clicking where it goes or typing its address. Groups (`/services` when only `/services/design` exists) come from the paths and are never stored. Agents and scripts get the same data from `pages.paths`.
 
-Built-in blocks: Hero, Text (rich text), Image, Gallery, Call to action, Quote, Video, FAQ and Divider. They render as plain HTML in every adapter unless you pass your own component for their type; `vibe-cms/blocks/styles.css` styles them neutrally.
+Built-in blocks: Hero, Text (rich text), Image, Gallery, Call to action, Quote, Video, FAQ and Divider. They render as plain HTML in every adapter unless you pass your own component for their type; `vibe-cms/blocks/styles.css` styles them neutrally. Every built-in but the Divider takes a Section ID with no default (see below), rendered as its `id`.
+
+## Section IDs
+
+Sites link to sections of pages: `/services/packing#estimate`, a "Get an estimate" button jumping to the form. Declare which blocks are sections with `anchor`:
+
+```ts
+// examples/schemas/src/sections.ts
+// A section links can jump to: `anchor` is the ID it gets when editors leave its Section ID field empty.
+export const EstimateRequest = defineBlock({
+  type: "estimate-request",
+  label: "Estimate request",
+  icon: "inbox",
+  anchor: "estimate",
+  fields: { heading: v.text({ max: 80 }), intro: v.optional(v.text({ multiline: true })) }
+});
+```
+
+- **The field.** A block with `anchor` gets an optional **Section ID** field (`anchor`, a slug), placed after its own fields, with the default as its placeholder. Editors leave it empty to use the default, or type another ID. `anchor: true` gives an ID with no default: the block has one only when an editor types it. Use a default for sections a page has one of (an estimate form, reviews, pricing) and `true` for ones it may have several of (a team, a text section). Blocks without `anchor` have no ID and can't be linked to. A block with `anchor` can't have its own field called `anchor`.
+- **Rendering.** Queries, and so `findPage` and `<Blocks>`, give each block its ID as `anchor` in its props: the typed one, else the default, so components render `id={anchor}` without a helper. `BlockProps<typeof EstimateRequest>` types it as a `string` when there's a default, optional with `anchor: true`. What's stored is only what was typed.
+
+```ts
+// examples/schemas/src/sections.ts
+/** Components receive the block's ID as `anchor`: typed, or the default. A block with a default always has one. */
+export function estimateRequest({ anchor, heading, intro }: BlockProps<typeof EstimateRequest>) {
+  return html`<section id="${anchor}"><h2>${heading}</h2>${intro && html`<p>${intro}</p>`}</section>`;
+}
+```
+
+- **No two alike.** Two blocks on a page with one ID would send every link to the first, so publishing a page where two blocks resolve to the same ID is refused (two FAQ-style blocks both defaulting to `faq`). In the editor the clash shows on the second block's Section ID field as you type, the way a taken path does; drafts save with it, as with any issue. Every block on the page counts: blocks nested in other blocks, and every block list in the document (a page's `blocks` and a `sidebar`), since they render on one page.
+- **Links pick real sections.** In a link field, and in rich text's link popover, the section of a page is chosen from that page's sections, by block and ID (`vibe-cms docs links`).
+- **Renaming a linked section warns.** When other documents link to a section and an edit renames or removes it, the editor lists those links under the block's Section ID field and above the form, each opening the document it's in. Publishing still goes ahead, then names the links that no longer find their section. Links to a missing section go to the top of the page; give a section the old ID again, or change the links.
 
 ## Rendering
 
@@ -67,7 +98,7 @@ if(!entry) return new Response(null, { status: 404 });
 | React | `vibe-cms/blocks/react` | React components; works as a Server Component |
 | HTML | `vibe-cms/blocks/html` | `renderBlocks(blocks, { components: { callout: b => html\`…\` } })`, with an escaping `html` template |
 
-Each component's props are the block's resolved fields: type them with `BlockProps<typeof Callout>`. `findPage(cms, config.pages, pathname, { locale, drafts })` normalises the path (`/About/` → `/about`) and returns the published page or `null`.
+Each component's props are the block's resolved fields, plus its Section ID as `anchor` for blocks declared with one (see below): type them with `BlockProps<typeof Callout>`. `findPage(cms, config.pages, pathname, { locale, drafts })` normalises the path (`/About/` → `/about`) and returns the published page or `null`.
 
 ### Astro
 

@@ -63,6 +63,8 @@ import {
   useAdmin
 } from "./context.tsx";
 import { DocumentValues, Field } from "./fields.tsx";
+import { SectionLinksBanner, SectionLinksProvider, useSectionLinks } from "./section-links.tsx";
+import { sectionIssues } from "../../sections.ts";
 import { usePathIssues } from "./page-paths.tsx";
 import { pagesType } from "../../config.ts";
 import { setEditorPage, setPreviewChanges, showPreview } from "./preview.ts";
@@ -145,12 +147,16 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
     : []), [schema, value, type, variables.resolver]);
   // A page's path can't be one another page or collection uses: checked against the site's pages as you type.
   const pathIssues = usePathIssues(type === pagesType(config), value?.path, id, typeof doc.data?.published?.path === "string" ? doc.data.published.path : null);
+  // Two blocks with one Section ID: shown on the later one as you type, like a taken path.
+  const duplicateSections = useMemo(() => (value ? sectionIssues(schema, value) : []), [schema, value]);
   // What stops publishing here and now; the server checks it all again.
-  const blocking = useMemo(() => [...clientIssues, ...pathIssues], [clientIssues, pathIssues]);
+  const blocking = useMemo(() => [...clientIssues, ...pathIssues, ...duplicateSections], [clientIssues, pathIssues, duplicateSections]);
   // Server issues (missing references, unsuitable files) are cleared on the next edit.
-  const issues = showIssues ? dedupe([...clientIssues, ...serverIssues]) : [];
+  const issues = dedupe([...(showIssues ? [...clientIssues, ...serverIssues] : []), ...duplicateSections]);
   // The fields the banner counts: the path's own problems show in the field, so they're only counted here.
   const attention = showIssues ? new Set([...issues, ...pathIssues].map(issue => issue.path.join("."))).size : 0;
+  // Links from other documents to this page's sections, and the ones this edit would break.
+  const sectionLinks = useSectionLinks(type, id, schema, value, doc.data?.published ?? null);
   const title = documentTitle(config, type, value);
 
   // Other people's unpublished changes, for the markers next to the fields they touch.
@@ -554,32 +560,35 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
                 <Button variant="ghost" size="icon-xs" aria-label="Hide" onClick={() => setShowIssues(false)}><XIcon /></Button>
               </div>
             )}
-            <FieldChangesProvider value={fieldChanges}>
-              <form className="flex flex-col gap-6" onSubmit={e => e.preventDefault()}>
-                {Object.entries(schema.shape).filter(([, field]) => applies(field, value)).map(([key, field]) => wrapVariable(type, key, field, value[key], (
-                  <Field
-                    key={key}
-                    schema={field}
-                    name={key}
-                    path={[key]}
-                    value={value[key]}
-                    issues={issues}
-                    readOnly={readOnly}
-                    doc={{ type, id }}
-                    onChange={next => {
-                      setServerIssues([]);
-                      setValue(prev => {
-                        const copy = { ...prev };
-                        if(next === undefined) delete copy[key];
-                        else copy[key] = next;
-                        return copy;
-                      });
-                    }}
-                  />
-                )))}
-              </form>
-              {type === VARIABLES_TYPE && <BuiltinVariables />}
-            </FieldChangesProvider>
+            <SectionLinksBanner value={sectionLinks} />
+            <SectionLinksProvider value={sectionLinks}>
+              <FieldChangesProvider value={fieldChanges}>
+                <form className="flex flex-col gap-6" onSubmit={e => e.preventDefault()}>
+                  {Object.entries(schema.shape).filter(([, field]) => applies(field, value)).map(([key, field]) => wrapVariable(type, key, field, value[key], (
+                    <Field
+                      key={key}
+                      schema={field}
+                      name={key}
+                      path={[key]}
+                      value={value[key]}
+                      issues={issues}
+                      readOnly={readOnly}
+                      doc={{ type, id }}
+                      onChange={next => {
+                        setServerIssues([]);
+                        setValue(prev => {
+                          const copy = { ...prev };
+                          if(next === undefined) delete copy[key];
+                          else copy[key] = next;
+                          return copy;
+                        });
+                      }}
+                    />
+                  )))}
+                </form>
+                {type === VARIABLES_TYPE && <BuiltinVariables />}
+              </FieldChangesProvider>
+            </SectionLinksProvider>
           </main>
           <aside className="flex flex-col gap-4">
             {panels.map(panel => (

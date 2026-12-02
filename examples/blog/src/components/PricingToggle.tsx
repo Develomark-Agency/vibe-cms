@@ -3,10 +3,10 @@ import { useState } from "react";
 import type { Pricing } from "../blocks/definitions.ts";
 
 /** An interactive React block: state and handlers, hydrated in the browser by src/blocks/Pricing.astro. */
-export function PricingToggle({ heading, plans }: BlockProps<typeof Pricing>) {
+export function PricingToggle({ heading, plans, anchor }: BlockProps<typeof Pricing>) {
   const [yearly, setYearly] = useState(false);
   return (
-    <section className="pricing">
+    <section className="pricing" id={anchor}>
       {heading && <h2>{heading}</h2>}
       <div className="pricing__switch" role="radiogroup" aria-label="Billing period">
         <button type="button" role="radio" aria-checked={!yearly} onClick={() => setYearly(false)}>Monthly</button>

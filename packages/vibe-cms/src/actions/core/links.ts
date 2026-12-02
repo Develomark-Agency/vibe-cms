@@ -19,11 +19,19 @@ const linksSearch = base({
 
 const linksDescribe = base({
   summary: "Describe linked documents",
-  description: "Title, address and status of documents links point at, in the order given; null for one that no longer exists or you can't read.",
+  description: "Title, address and status of documents links point at, in the order given; null for one that no longer exists or you can't read. With `sections: true`, each also lists its `sections`: the blocks with a Section ID a link can jump to, in page order, each with its `id` (store it as the link's `anchor`), the block's `label` and `title`, whether the ID is the block's `default`, and whether the `live` page has it yet. A link to a page whose blocks have IDs must use one of them.",
   readOnly: true
 })
-  .input(z.object({ targets: z.array(target).max(100), locale }))
-  .handler(async ({ context: { engine }, input }) => ({ documents: await engine.describeLinks(input.targets, input.locale) }));
+  .input(z.object({ targets: z.array(target).max(100), locale, sections: z.boolean().optional().describe("Also list each document's sections") }))
+  .handler(async ({ context: { engine }, input }) => ({ documents: await engine.describeLinks(input.targets, input.locale, { sections: input.sections }) }));
+
+const linksIncoming = base({
+  summary: "List links to a document",
+  description: "Links in other documents that point at this one, in live copies and anyone's unpublished changes: each with the document it's in (`from`), the field (`path` and its `field` label), the section it jumps to (`anchor`) and whether the live copy has it. Check it before renaming or removing a section (a block's Section ID): links to an ID the page no longer has go to the top of the page, and publishing answers with `warnings` naming them.",
+  readOnly: true
+})
+  .input(z.object({ type: z.string().describe("Content type"), id: z.string().describe("Document ID"), locale }))
+  .handler(({ context: { engine }, input }) => engine.incomingLinks(input));
 
 const linksMatch = base({
   summary: "Find the document at an address",
@@ -36,5 +44,6 @@ const linksMatch = base({
 export const links = router({
   search: linksSearch,
   describe: linksDescribe,
+  incoming: linksIncoming,
   match: linksMatch
 });

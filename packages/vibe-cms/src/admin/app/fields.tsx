@@ -40,6 +40,7 @@ import { focusPreviewBlock, getPreview, subscribePreview } from "./preview.ts";
 import { getReveal, subscribeReveal } from "./reveal.ts";
 import { AssetControl, RefControl } from "./pickers.tsx";
 import { LinkControl } from "./link-picker.tsx";
+import { SectionLinksWarning } from "./section-links.tsx";
 import { Segmented } from "./segmented.tsx";
 import { changeTone, ChangedInside, FieldChangeMarker, useFieldChange } from "./field-changes.tsx";
 import { describeSchema, findVariable, fitsField, isBinding, readsVariables, VARIABLES_TYPE, type VariableInfo } from "../../variables/index.ts";
@@ -88,7 +89,8 @@ export function Field(props: FieldProps) {
   // Derived fields (`readOnly`) are shown but never edited.
   const derived = Boolean(schema.readOnly || inner.readOnly);
   props = { ...props, readOnly: props.readOnly || derived };
-  const errors = issues.filter(issue => samePath(issue.path, path)).map(issue => issue.message);
+  // A link is one control: problems with its document (`to`) or section (`anchor`) show on it.
+  const errors = (inner.type === "link" ? issuesUnder(issues, path) : issues.filter(issue => samePath(issue.path, path))).map(issue => issue.message);
   const label = props.label ?? schema.label ?? inner.label ?? humanize(name);
   const descriptor: FieldDescriptor = {
     name,
@@ -379,11 +381,14 @@ function PlainTextControl({ schema, value, onChange, path, readOnly, optional, f
         readOnly={readOnly}
         aria-invalid={field.errors.length > 0}
         type={s.format === "email" ? "email" : s.format === "url" ? "url" : "text"}
+        // A block's Section ID shows the ID it gets when left empty.
+        placeholder={typeof s.section === "string" ? s.section : undefined}
         onChange={e => change(e.target.value)}
         className={cn(s.max && "pr-16", s.format === "slug" && "font-mono text-[13px]")}
       />
       {counter && <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground">{text.length}/{s.max}</span>}
-      {s.format === "slug" && !readOnly ? <SlugHelper path={path} current={text} onChange={change} /> : null}
+      {s.format === "slug" && !readOnly && s.section === undefined ? <SlugHelper path={path} current={text} onChange={change} /> : null}
+      {s.section !== undefined ? <SectionLinksWarning path={path} /> : null}
     </div>
   );
 }

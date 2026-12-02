@@ -7,7 +7,9 @@ import { blocks, defineBlock, type BlockDefinition } from "./define.ts";
 /*
  * The blocks every page gets. They're defined exactly like custom blocks, and
  * every adapter renders them as plain, JavaScript-free HTML unless you pass
- * your own component for the type.
+ * your own component for the type. Each but the divider can be given a
+ * Section ID (`anchor: true`): no default, so a page with two of a kind never
+ * clashes until an editor names them.
  */
 
 const buttons = v.array(
@@ -24,6 +26,7 @@ export const Hero = defineBlock({
   label: "Hero",
   icon: "megaphone",
   description: "A large heading with text, buttons and an optional image",
+  anchor: true,
   fields: {
     eyebrow: v.optional(v.text({ max: 60, label: "Eyebrow", description: "A short line above the heading" })),
     heading: v.text({ min: 1, max: 120 }),
@@ -39,6 +42,7 @@ export const Text = defineBlock({
   label: "Text",
   icon: "file-text",
   description: "Paragraphs, headings, lists and links",
+  anchor: true,
   fields: {
     body: richText()
   }
@@ -49,6 +53,7 @@ export const Image = defineBlock({
   label: "Image",
   icon: "image",
   description: "A single image with an optional caption",
+  anchor: true,
   fields: {
     image: image(),
     caption: v.optional(v.text({ max: 200 })),
@@ -61,6 +66,7 @@ export const Gallery = defineBlock({
   label: "Gallery",
   icon: "layout",
   description: "A grid of images",
+  anchor: true,
   fields: {
     images: v.array(image({ alt: "optional" }), { min: 1, label: "Images" }),
     columns: v.enum(["3", "2", "4"], { label: "Columns" })
@@ -72,6 +78,7 @@ export const CallToAction = defineBlock({
   label: "Call to action",
   icon: "sparkles",
   description: "A heading and buttons that ask the reader to do something",
+  anchor: true,
   fields: {
     heading: v.text({ min: 1, max: 120 }),
     text: v.optional(v.text({ multiline: true, max: 300 })),
@@ -84,6 +91,7 @@ export const Quote = defineBlock({
   label: "Quote",
   icon: "quote",
   description: "A pull quote or testimonial",
+  anchor: true,
   fields: {
     quote: v.text({ min: 1, multiline: true, max: 600 }),
     attribution: v.optional(v.text({ max: 80, label: "Who said it" })),
@@ -96,6 +104,7 @@ export const Video = defineBlock({
   label: "Video",
   icon: "film",
   description: "A YouTube or Vimeo video, or a video file",
+  anchor: true,
   fields: {
     url: v.text({ min: 1, format: "url", label: "Video link", description: "A YouTube or Vimeo link, or the URL of a video file" }),
     caption: v.optional(v.text({ max: 200 }))
@@ -107,6 +116,7 @@ export const Faq = defineBlock({
   label: "FAQ",
   icon: "message-square",
   description: "Questions with answers that open on click",
+  anchor: true,
   fields: {
     heading: v.optional(v.text({ max: 120 })),
     items: v.array(

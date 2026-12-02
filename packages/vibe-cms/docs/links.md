@@ -38,6 +38,7 @@ The link stores the document, never its path. Queries work its address out from 
 
 - **The link follows the page.** Change a service's slug or move a page, and every link to it has the new address.
 - **A link to a page that isn't live has no `href`.** Drafts and deleted documents resolve to `href: null`: leave the link out, or flag it, rather than send visitors to `#`. Draft reads (the editor's preview) resolve to where the page will be.
+- **A link to a section names one the page has.** When the target's blocks have Section IDs, a write refuses an `anchor` that isn't one of them, in its live copy or anyone's unpublished changes (so a link and the section it needs can go live together). Documents without sections take any ID. A section ID a document's links already stored stays accepted after the section is renamed, so unrelated edits still save; the editor of the renamed page is told about those links instead (`vibe-cms docs blocks`).
 - **A linked document can't be deleted** while anything links to it (`CONFLICT`, with the documents that do), as with references. Deleting with `force` leaves the link with no `href`.
 - Addresses are worked out in the query's locale, so a `url` with `{locale}` (or a function of it) gives the translation's address.
 - `tel:` links lose their spaces on the way out: `tel:{{phone}}` with `+1 (555) 010-2030` reads as `tel:+1(555)010-2030`.
@@ -61,7 +62,7 @@ A link field is one picker, not a form:
 - **One search box** across every collection the link may point at, results grouped by collection with each document's title and address. Before you type, it lists the most recently edited of each.
 - **Pasting or typing an address.** When it's one of the site's own (`/services/packing`, or the full URL), the picker offers that document instead ("Link to the *Packing* service instead"), so the link follows it. Anything else becomes an external link where the field allows it.
 - **The chosen link** shows as a chip: the collection's icon, the document's title and the address it resolves to, with buttons to open it and to remove it. A grey dot marks a document that isn't published yet.
-- **A section.** Under a link to a document, an optional section ID (`pricing`) goes after the `#`.
+- **A section.** Under a link to a page whose blocks have Section IDs (`vibe-cms docs blocks`), a menu of its sections, in page order, by ID and block (`#estimate · Estimate request: Get an estimate`), or the top of the page. A grey dot marks a section only in unpublished changes. A section ID stored earlier that the page no longer has stays chosen, marked in red, until you pick another. Under a link to a document without sections (a template page whose IDs live in code), the section is typed.
 
 Rich text's link button opens the same picker.
 
@@ -108,7 +109,7 @@ Import the pages before the content that links to them, so their addresses exist
 
 ## Agents and the API
 
-`schema.get` describes link fields as JSON Schema. `links.match` (`links_match` for agents) is `linkFor` as an action: it answers with the `link` to store and the `document` it points at. `links.search` finds documents to link to, with their addresses, and `links.describe` gives the title, address and status of linked documents.
+`schema.get` describes link fields as JSON Schema. `links.match` (`links_match` for agents) is `linkFor` as an action: it answers with the `link` to store and the `document` it points at. `links.search` finds documents to link to, with their addresses, and `links.describe` gives the title, address and status of linked documents; with `sections: true`, also each one's `sections` (`id`, block `label` and `title`, whether the ID is the block's `default`, whether the `live` page has it), the IDs a link's `anchor` can use. `links.incoming` lists the links in other documents that point at one, with the section each jumps to: check it before renaming or removing a section. Publishing a page that drops a section other documents link to answers with `warnings` naming those links (and so does `dryRun`).
 
 ## Link or reference?
 
