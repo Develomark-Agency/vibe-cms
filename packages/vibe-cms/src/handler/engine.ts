@@ -2795,6 +2795,16 @@ export class Engine {
     return { redirect: toRedirect(row), repointed: repointed.length, warnings: row.from === current.from ? [] : await this.shadowedPages(row.from) };
   }
 
+  /** Turns a paused redirect back on: it sends visitors away again, ahead of the page published where it starts. */
+  async resumeRedirect(id: string) {
+    this.requireRedirects("write");
+    const row = await this.state.redirects.get(id);
+    if(!row) throw new HttpError(404, "Redirect not found");
+    if(row.paused_by) await this.state.redirects.resume([id]);
+    this.note({ id, label: `${row.from} → ${row.to}` });
+    return { redirect: toRedirect({ ...row, paused_by: null }) };
+  }
+
   async deleteRedirect(id: string) {
     this.requireRedirects("write");
     const row = await this.state.redirects.remove(id);

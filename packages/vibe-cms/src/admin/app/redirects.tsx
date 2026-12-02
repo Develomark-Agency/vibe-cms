@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/toolti
 import type { Redirect } from "../../handler/redirects.ts";
 import { askConfirm } from "./confirm.tsx";
 import { useAdmin } from "./context.tsx";
+import { pagesType } from "../../config.ts";
 import { parseCsv, stringifyCsv } from "./csv.ts";
 import { variablesOf } from "../../redirects.ts";
 import { Page, PageHeader } from "./page.tsx";
@@ -44,6 +45,7 @@ const EMPTY: Draft = { id: null, from: "", to: "", status: 301, keepQuery: true 
 /** Site → Redirects: where old paths go, served by the site's Worker before its own pages. */
 export function RedirectsPage() {
   const { cms, config, site } = useAdmin();
+  const pages = pagesType(config);
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -111,6 +113,15 @@ export function RedirectsPage() {
       void refresh();
       toast.success(result.repointed ? `Saved. ${result.repointed} earlier ${result.repointed === 1 ? "redirect now goes" : "redirects now go"} straight to the new target.` : "Redirect saved");
       for(const warning of result.warnings) toast.warning(warning);
+    },
+    onError: error => toast.error((error as Error).message)
+  });
+
+  const resume = useMutation({
+    mutationFn: (id: string) => cms.actions.redirects.resume({ id }),
+    onSuccess: () => {
+      void refresh();
+      toast.success("Redirect turned back on");
     },
     onError: error => toast.error((error as Error).message)
   });
@@ -247,8 +258,16 @@ export function RedirectsPage() {
                 <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                   <code className="font-mono break-all">{row.from}</code>
                   <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  <code className="font-mono break-all">{row.to}</code>
+                  <code className={cn("font-mono break-all", row.pausedBy && "text-muted-foreground line-through decoration-foreground/30")}>{row.to}</code>
+                  {row.pausedBy && <Badge variant="outline">Paused</Badge>}
                 </p>
+                {row.pausedBy && (
+                  <p className="text-xs text-muted-foreground">
+                    {pages
+                      ? <>Paused while <Link to={`/content/${pages}/${row.pausedBy}`} className="underline underline-offset-2">a page</Link> lives at {row.from}. It works again if the page moves or is unpublished.</>
+                      : <>Paused while a page lives at {row.from}.</>}
+                  </p>
+                )}
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                   <Badge variant="secondary">{row.status}</Badge>
                   <span>{row.hits} {row.hits === 1 ? "hit" : "hits"}{row.lastHitAt && ` · last ${new Date(row.lastHitAt).toLocaleDateString()}`}</span>
@@ -259,7 +278,12 @@ export function RedirectsPage() {
                   )}
                 </p>
               </div>
-              <div className="flex gap-1">
+              <div className="flex items-center gap-1">
+                {row.pausedBy && (
+                  <Button variant="ghost" size="sm" onClick={async () => {
+                    if(await askConfirm({ title: `Turn the redirect from ${row.from} back on?`, description: `Visitors to ${row.from} will be sent to ${row.to} instead of seeing the page there.`, action: "Turn back on" })) resume.mutate(row.id);
+                  }}>Turn back on</Button>
+                )}
                 <Button variant="ghost" size="icon-sm" aria-label={`Edit redirect from ${row.from}`} onClick={() => setDraft({ id: row.id, from: row.from, to: row.to, status: row.status, keepQuery: row.keepQuery })}><PencilIcon /></Button>
                 <Button variant="ghost" size="icon-sm" aria-label={`Delete redirect from ${row.from}`} onClick={async () => {
                   if(await askConfirm({ title: `Delete the redirect from ${row.from}?`, description: "Visitors to that path get the site's own response again.", action: "Delete", destructive: true })) remove.mutate(row.id);

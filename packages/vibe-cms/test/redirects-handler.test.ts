@@ -427,6 +427,15 @@ describe("page paths", () => {
     expect((await t.visit("/promo")).status).toBe(200);
   });
 
+  test("a paused redirect can be turned back on, ahead of the page", async () => {
+    await add("/promo", "/elsewhere");
+    await page("Promo", "/promo");
+    const paused = await rule("/promo");
+    const resumed = await t.api("/api/actions/redirects.resume", { method: "POST", json: { id: paused.id } });
+    expect(resumed.body.redirect).toMatchObject({ from: "/promo", pausedBy: null });
+    expect((await t.visit("/promo")).status).toBe(301);
+  });
+
   test("a redirect made after the page stays in effect when the page is published again in place", async () => {
     const id = await page("Promo", "/promo");
     await add("/promo", "/weekend-sale");
