@@ -30,6 +30,20 @@ const ROUND = 30;
 
 export const LIVE_COPY = "live";
 
+/** What `vibe_meta.link_index` holds once the index is built for this format and schema. */
+export function linkIndexVersion(schemaHash: string): string {
+  return `${FORMAT}:${schemaHash}`;
+}
+
+/**
+ * True while the index is meant for `version`. A write or refresh only clears its copy's mark under it: while
+ * another deployment's schema is the index's (both run for a while during a deploy), what this one derived
+ * stays marked, and the index's own schema derives it again.
+ */
+function builtFor(version: string): SQL {
+  return sql`EXISTS (SELECT 1 FROM vibe_meta WHERE key = ${META_KEY} AND value = ${version})`;
+}
+
 /** The `copy` of someone's branch. */
 export function branchCopy(owner: string): string {
   return `branch:${owner}`;
@@ -109,7 +123,7 @@ function encode(rows: IndexedLink[]): string {
  * writes it, after the write. `guarded` for writes that may not happen (an update that only applies if no
  * one saved since, an insert that does nothing on conflict): the rows change only if the copy then holds `json`.
  */
-export function copyStatements(config: AnyConfig, type: string, key: CopyKey, json: string | null, options: { guarded?: boolean } = {}): SQL[] {
+export function copyStatements(config: AnyConfig, version: string, type: string, key: CopyKey, json: string | null, options: { guarded?: boolean } = {}): SQL[] {
   const copy = copyName(key);
   const rows = linksIn(config, type, json);
   const guard = options.guarded ? holds(key, json) : null;
@@ -117,7 +131,7 @@ export function copyStatements(config: AnyConfig, type: string, key: CopyKey, js
   return [
     sql`DELETE FROM vibe_links WHERE from_id = ${key.id} AND from_locale = ${key.locale} AND copy = ${copy}${and}`,
     ...rows.length ? [sql`INSERT INTO vibe_links (${sql.raw(INSERT_COLUMNS)}) SELECT ${key.id}, ${key.locale}, ${copy}, ${type}, ${sql.raw(FROM_JSON)} FROM json_each(${encode(rows)})${guard ? sql` WHERE ${guard}` : sql``}`] : [],
-    sql`DELETE FROM vibe_link_stale WHERE id = ${key.id} AND locale = ${key.locale} AND copy = ${copy}${and}`
+    sql`DELETE FROM vibe_link_stale WHERE id = ${key.id} AND locale = ${key.locale} AND copy = ${copy}${and} AND ${builtFor(version)}`
   ];
 }
 
@@ -177,6 +191,10 @@ export class LinkIndex {
     private readonly schemaHash: string
   ) {}
 
+  get version(): string {
+    return linkIndexVersion(this.schemaHash);
+  }
+
   private get isolate(): Isolate {
     let isolate = isolates.get(this.owner);
     if(!isolate) isolates.set(this.owner, isolate = {});
@@ -187,7 +205,7 @@ export class LinkIndex {
   ensure(): Promise<void> {
     const isolate = this.isolate;
     isolate.checked ??= (async () => {
-      const version = `${FORMAT}:${this.schemaHash}`;
+      const version = this.version;
       if(await getMeta(this.db, META_KEY) === version) return;
       await this.db.batch([
         ...resetStatements.map(statement => this.db.prepare(statement)),
@@ -207,7 +225,16 @@ export class LinkIndex {
    */
   async refresh(rounds: number): Promise<boolean> {
     for(let round = 0; round < rounds; round++) {
-      const stale = await all<{ id: string, locale: string, copy: string, seq: number }>(this.db, `SELECT id, locale, copy, seq FROM vibe_link_stale LIMIT ${ROUND}`);
+      // With the index's version: another deployment (another schema) may have rebuilt it since this isolate checked.
+      const read = await all<{ version: string | null, id: string | null, locale: string, copy: string, seq: number }>(this.db,
+        `SELECT (SELECT value FROM vibe_meta WHERE key = ?) AS version, s.* FROM (SELECT 1) LEFT JOIN (SELECT id, locale, copy, seq FROM vibe_link_stale LIMIT ${ROUND}) s`,
+        [META_KEY]);
+      if(read[0]?.version !== this.version) {
+        // Not built for this schema: answer no, and check again (rebuilding for this one) next time.
+        this.isolate.checked = undefined;
+        return false;
+      }
+      const stale = read.filter(s => s.id !== null) as Array<{ id: string, locale: string, copy: string, seq: number }>;
       if(!stale.length) return true;
       const live = stale.filter(s => s.copy === LIVE_COPY);
       const branches = stale.filter(s => s.copy !== LIVE_COPY);
@@ -236,11 +263,15 @@ export class LinkIndex {
           statements.push(this.db.prepare(`INSERT INTO vibe_links (${INSERT_COLUMNS}) SELECT ?, ?, ?, ?, ${FROM_JSON} FROM json_each(?) WHERE ${marked}`)
             .bind(s.id, s.locale, s.copy, found!.type, encode(rows), ...key));
         }
-        statements.push(this.db.prepare("DELETE FROM vibe_link_stale WHERE id = ? AND locale = ? AND copy = ? AND seq = ?").bind(...key));
+        statements.push(this.db.prepare("DELETE FROM vibe_link_stale WHERE id = ? AND locale = ? AND copy = ? AND seq = ? AND EXISTS (SELECT 1 FROM vibe_meta WHERE key = ? AND value = ?)")
+          .bind(...key, META_KEY, this.version));
       }
       await this.db.batch(statements);
     }
-    return !(await all(this.db, "SELECT 1 FROM vibe_link_stale LIMIT 1")).length;
+    const left = await all<{ built: number, marked: number }>(this.db,
+      "SELECT EXISTS (SELECT 1 FROM vibe_meta WHERE key = ? AND value = ?) AS built, EXISTS (SELECT 1 FROM vibe_link_stale) AS marked",
+      [META_KEY, this.version]);
+    return Boolean(left[0]?.built) && !left[0]?.marked;
   }
 
   /**

@@ -3,6 +3,7 @@ import { defineBlock, pageSchema } from "../src/blocks/index.ts";
 import { defineConfig } from "../src/config.ts";
 import { createCode } from "../src/handler/auth.ts";
 import { createHandler } from "../src/handler/index.ts";
+import { Engine } from "../src/handler/engine.ts";
 import { branchCopy, LinkIndex, linksIn, LIVE_COPY } from "../src/handler/link-index.ts";
 import { richText } from "../src/rich-text/index.ts";
 import { image } from "../src/media/index.ts";
@@ -37,8 +38,8 @@ const config = defineConfig({
 const pending: Array<Promise<unknown>> = [];
 const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p.catch(() => {})), passThroughOnException() {} };
 
-function setup(env = { DB: createD1(), MEDIA: createR2() }) {
-  const vibe = createHandler(config, { dev: true, bindings: (e: typeof env) => ({ db: e.DB, storage: e.MEDIA }) });
+function setup(env = { DB: createD1(), MEDIA: createR2() }, site: typeof config = config) {
+  const vibe = createHandler(site, { dev: true, bindings: (e: typeof env) => ({ db: e.DB, storage: e.MEDIA }) });
   let token = "";
   async function request(path: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
@@ -294,6 +295,22 @@ describe("lookups", () => {
     expectNoDrift();
   });
 
+  test("links in another language count for the default-language page where it has no translation there", async () => {
+    const target = await create("page", page());
+    const french = await create("post", { title: "Un", slug: "un", cta: linkTo(target, "faq") }, { locale: "fr" });
+    // French visitors read the English page, so the French link breaks when its section is renamed.
+    expect((await t.action("links.incoming", { type: "page", id: target })).body.links.map((l: any) => l.from.id)).toEqual([french]);
+    await update("page", target, page("questions"));
+    const published = await t.action("documents.publish", { type: "page", id: target });
+    expect(published.body.warnings).toEqual([expect.stringContaining("Un (Cta)")]);
+    const ready = spyOn(LinkIndex.prototype, "ready").mockResolvedValue(false);
+    try {
+      expect((await t.action("links.incoming", { type: "page", id: target, anchored: true })).body.links.map((l: any) => l.from.id)).toEqual([french]);
+    } finally {
+      ready.mockRestore();
+    }
+  });
+
   test("anchored lists only links to a section", async () => {
     const target = await create("page", page());
     await create("post", { title: "One", slug: "one", cta: linkTo(target, "faq") });
@@ -328,7 +345,8 @@ describe("lookups", () => {
       };
     }
     const indexed = await answers();
-    expect(indexed.incoming.links).toHaveLength(2);
+    // The page has no French translation, so the French post's link reads the English page.
+    expect(indexed.incoming.links).toHaveLength(3);
     const ready = spyOn(LinkIndex.prototype, "ready").mockResolvedValue(false);
     try {
       expect(await answers()).toEqual(indexed);
@@ -390,6 +408,51 @@ describe("backfill", () => {
     expect(s(t).query("SELECT copy FROM vibe_link_stale").all()).toEqual([{ copy: "live" }]);
     expect((await t.action("links.incoming", { type: "page", id: target })).body.links).toHaveLength(1);
     expectNoDrift();
+  });
+
+  test("a document deleted while it's being published gets no rows back", async () => {
+    const author = await create("author", { name: "Ada" });
+    const post = await create("post", { title: "One", slug: "one" });
+    await update("post", post, { title: "One", slug: "one", author });
+    const appendVersion = (Engine.prototype as any).appendVersion;
+    const spy = spyOn(Engine.prototype as any, "appendVersion").mockImplementation(async function(this: unknown, ...args: unknown[]) {
+      const ver = await appendVersion.apply(this, args);
+      // Someone else deletes it between publishing's reads and its batch.
+      s(t).query("DELETE FROM vibe_branches WHERE id = ?").run(post);
+      s(t).query("DELETE FROM vibe_documents WHERE id = ?").run(post);
+      return ver;
+    });
+    try {
+      await t.action("documents.publish", { type: "post", id: post });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await t.action("documents.delete", { type: "author", id: author })).status).toBe(200);
+    expectNoDrift();
+  });
+
+  test("while two deployments with different schemas run, the older one's writes stay marked for the newer schema", async () => {
+    function withEditor(editor: unknown) {
+      return defineConfig({
+        locales: ["en"],
+        collections: {
+          author: { title: "name", schema: v.object({ name: v.text() }) },
+          post: { title: "title", schema: v.object({ title: v.text(), editor: v.optional(editor as ReturnType<typeof v.text>) }) }
+        }
+      }) as unknown as typeof config;
+    }
+    const env = { DB: createD1(), MEDIA: createR2() };
+    // The old deployment stores editors as text; the new one makes them references.
+    const old = setup(env, withEditor(v.text()));
+    await old.signIn();
+    const author = (await old.action("documents.create", { type: "author", data: { name: "Ada" }, publish: true })).body.id as string;
+    const next = setup(env, withEditor(v.ref("author")));
+    await next.signIn();
+    expect((await next.action("documents.references", { type: "author", id: author })).body.references).toEqual([]);
+    // Still serving some requests, the old deployment saves an editor it doesn't know is a reference.
+    const post = (await old.action("documents.create", { type: "post", data: { title: "One", editor: author }, publish: true })).body.id as string;
+    expect((await next.action("documents.delete", { type: "author", id: author })).status).toBe(409);
+    expect((await next.action("documents.references", { type: "author", id: author })).body.references).toEqual([{ id: post, type: "post", locale: "en" }]);
   });
 
   test("restoring a backup rebuilds the index from the restored content", async () => {
