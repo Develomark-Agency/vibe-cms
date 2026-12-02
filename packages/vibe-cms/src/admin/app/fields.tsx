@@ -29,7 +29,9 @@ import { Textarea } from "../components/ui/textarea.tsx";
 import { cn } from "../lib/utils.ts";
 import { Tip } from "../components/ui/tooltip.tsx";
 import type { FieldDescriptor, WidgetContext, WidgetImpl } from "../index.ts";
-import { humanize, sharedContext, useAdmin } from "./context.tsx";
+import { humanize, sharedContext, titleField, useAdmin } from "./context.tsx";
+import { pagesType } from "../../config.ts";
+import { PathField } from "./page-paths.tsx";
 import { setDragChip } from "./drag-chip.ts";
 import { navIcons } from "./icons.ts";
 import { focusPreviewBlock, getPreview, subscribePreview } from "./preview.ts";
@@ -305,6 +307,8 @@ function BuiltinControl(props: ControlProps) {
 }
 
 function TextControl(props: ControlProps) {
+  // A path is an address, not prose: no variables. The pages collection's gets the path picker.
+  if((props.schema as TextSchema).format === "path") return <PathControl {...props} />;
   // Variables can't go in the variables themselves.
   if(readsVariables(props.schema) && props.doc.type !== VARIABLES_TYPE) return <VariableTextControl {...props} />;
   return <PlainTextControl {...props} />;
@@ -380,6 +384,28 @@ function PlainTextControl({ schema, value, onChange, path, readOnly, optional, f
   );
 }
 
+/** The pages collection's `path`: suggestions, checks as you type, and the Place page dialog. Other path fields stay plain. */
+function PathControl(props: ControlProps) {
+  const { config } = useAdmin();
+  const form = useFormValue();
+  const published = useContext(PublishedValueContext);
+  if(props.doc.type !== pagesType(config) || props.path.length !== 1) return <PlainTextControl {...props} />;
+  const title = titleField(config, props.doc.type);
+  const live = typeof published?.[String(props.path[0])] === "string" ? published[String(props.path[0])] as string : null;
+  return (
+    <PathField
+      id={fieldId(props.path)}
+      value={typeof props.value === "string" ? props.value : ""}
+      onChange={next => props.onChange(props.optional && next === "" ? undefined : next)}
+      readOnly={props.readOnly}
+      invalid={props.field.errors.length > 0}
+      self={props.doc.id}
+      live={live}
+      title={title && typeof form?.[title] === "string" ? form[title] as string : ""}
+    />
+  );
+}
+
 /** Offers to derive a slug from the document's title. */
 function SlugHelper({ path, current, onChange }: { path: Path, current: string, onChange(value: string): void }) {
   const form = useFormValue();
@@ -398,6 +424,17 @@ export function slugify(input: string): string {
 }
 
 export const FormValueContext = sharedContext<DocumentData | null>("vibe-cms:form-value-context", null);
+/** The document's live copy, or null when it isn't published: what fields compare against, like a page's current address. */
+export const PublishedValueContext = sharedContext<DocumentData | null>("vibe-cms:published-value-context", null);
+
+/** The document being edited, as fields read it: the form's value and the live copy. */
+export function DocumentValues({ value, published, children }: { value: DocumentData | null, published: DocumentData | null, children: ReactNode }) {
+  return (
+    <FormValueContext.Provider value={value}>
+      <PublishedValueContext.Provider value={published}>{children}</PublishedValueContext.Provider>
+    </FormValueContext.Provider>
+  );
+}
 
 function useFormValue() {
   return useContext(FormValueContext);

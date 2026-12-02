@@ -61,7 +61,7 @@ import {
   localeName,
   useAdmin
 } from "./context.tsx";
-import { Field, FormValueContext } from "./fields.tsx";
+import { DocumentValues, Field } from "./fields.tsx";
 import { setEditorPage, setPreviewChanges, showPreview } from "./preview.ts";
 import { Link, navigate, setNavigationBlocker } from "./router.tsx";
 import { askConfirm, confirmLeave } from "./confirm.tsx";
@@ -423,7 +423,7 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
   const others = (doc.data?.pending ?? []).filter(p => p.owner !== session.user.sub).map(p => p.name ?? displayUser(p.owner, session));
 
   return (
-    <FormValueContext.Provider value={value}>
+    <DocumentValues value={value} published={doc.data?.published ?? null}>
       <div className={cn("flex min-h-full flex-col", arrival)}>
         <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur-md md:px-6">
           {!settings.singleton && (
@@ -657,7 +657,7 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
           <UnpublishDialog open={unpublishOpen} onOpenChange={setUnpublishOpen} type={type} id={id} onDone={applyResult} onError={handleError} />
         </>
       )}
-    </FormValueContext.Provider>
+    </DocumentValues>
   );
 }
 

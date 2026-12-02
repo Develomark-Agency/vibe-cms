@@ -200,7 +200,7 @@ export async function requestBlob(prefix: string, path: string): Promise<Blob> {
 }
 
 /** The read-only core actions (`readOnly` in their annotations), by name, so the editor doesn't load their definitions. */
-const READ_ONLY_ACTION = /\.(list|get|references|versions?)$/;
+const READ_ONLY_ACTION = /\.(list|get|references|versions?|paths)$/;
 
 export function createAdminClient(prefix: string, types: string[], navigate: (path: string) => void, access?: { config: Pick<AnyConfig, "plugins">, permissions: () => Permissions | null | undefined }): AdminClient {
   function api<T>(path: string, init?: RequestInit & { json?: unknown }) {
