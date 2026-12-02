@@ -93,6 +93,12 @@ export interface CollectionSettings<S = ObjectSchema<any>> {
   label?: string,
   /** Only one document of this type, e.g. homepage content. The editor opens it directly; read it with `findFirst()`. */
   singleton?: boolean,
+  /**
+   * Editors drag the collection's documents into order in the editor, and that order is the default
+   * order of `findMany` (`orderBy: [asc(collection.$order)]`). New documents go to the end. Reordering is
+   * live at once and leaves nothing to publish. See `vibe-cms docs config`.
+   */
+  ordered?: boolean,
   /** Icon in the editor navigation. */
   icon?: IconName,
   /**
@@ -198,7 +204,11 @@ export type Columns<Sh extends Shape> = { readonly [K in keyof Sh]: ColumnFor<Sh
 
 /** A content type as it appears on `config.schemas`: pass it to `cms.query()`, and use its fields as columns. */
 export type Collection<N extends string = string, S extends ObjectSchema<any> = ObjectSchema<any>> =
-  CollectionMarker<N, S> & Columns<S["shape"]> & { readonly id: Column<string> };
+  CollectionMarker<N, S> & Columns<S["shape"]> & {
+    readonly id: Column<string>,
+    /** The document's place in an `ordered: true` collection, for `orderBy: [asc(collection.$order)]`. */
+    readonly $order: Column<string>
+  };
 
 /** `config.schemas`: a collection per content type. */
 export type Collections<C extends ConfigInput> = {
@@ -371,6 +381,8 @@ function createCollection(name: string, schema: ObjectSchema): Collection {
     id: column(["id"], "text")
   } as Record<string, unknown>;
   Object.defineProperty(collection, "~collection", { value: { name, schema }, enumerable: false });
+  // Not enumerable, so it isn't taken for a field.
+  Object.defineProperty(collection, "$order", { value: column(["$order"], "text"), enumerable: false });
   const standard = schema["~standard"];
   Object.defineProperty(collection, "~standard", {
     value: {

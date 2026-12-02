@@ -34,7 +34,7 @@ interface TableSpec {
 export const BACKUP_TABLES = {
   documents: {
     table: "vibe_documents",
-    columns: ["id", "type", "locale", "published", "published_ver", "schema_hash", "created_at", "updated_at", "published_at", "updated_by"],
+    columns: ["id", "type", "locale", "published", "published_ver", "schema_hash", "created_at", "updated_at", "published_at", "updated_by", "position"],
     key: ["id", "locale"]
   },
   branches: {

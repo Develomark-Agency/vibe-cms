@@ -16,7 +16,7 @@ export async function businessProfile(cms: Cms) {
 }
 
 export async function servicesByCategory(cms: Cms) {
-  // `with` expands the category's references, in the order editors put them in.
+  // Categories come in the order editors dragged them into; `with` expands each one's services in its list's order.
   return cms.query(serviceCategory).findMany({ with: { services: true } });
 }
 
@@ -36,7 +36,8 @@ export async function locationsInState(cms: Cms, state: (typeof STATES)[number])
 }
 
 export async function team(cms: Cms) {
-  return cms.query(teamMember).findMany({ orderBy: [asc(teamMember.name)] });
+  // An ordered collection: findMany returns it in the order editors dragged it into.
+  return cms.query(teamMember).findMany();
 }
 
 export async function postsWithTag(cms: Cms, tagSlug: string) {

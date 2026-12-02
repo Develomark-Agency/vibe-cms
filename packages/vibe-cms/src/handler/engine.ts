@@ -37,6 +37,7 @@ import { hasMetadataSupport, stripMetadata } from "../media/metadata.ts";
 import type { HookArgs, PluginHost } from "./plugins.ts";
 import { ftsQuery, jsonPath, searchWords, SqlBuilder } from "./sql.ts";
 import { covers, documentUrl, isDynamic, normalizePath, type RedirectSource, type RuleInput } from "../redirects.ts";
+import { isPositionKey, positionBetween, positionsAfter } from "./position.ts";
 import { titleField } from "../title.ts";
 import { ownedByTemplate, ownerOf, type OwnedPath, type PagePath, type PagePaths } from "../page-paths.ts";
 import { toRedirect, type RedirectFilter, type RedirectStore } from "./redirects.ts";
@@ -657,7 +658,9 @@ export class Engine {
     const source = this.source(type, locale, drafts);
     const sql = new SqlBuilder(drafts ? "c.draft" : "c.published");
     const where = sql.where(args.where);
-    const order = sql.orderBy(args.orderBy, "c.updated_at DESC");
+    const order = args.orderBy?.length || !this.isOrdered(type)
+      ? sql.orderBy(args.orderBy, "c.updated_at DESC")
+      : sql.orderBy([{ path: ["$order"], dir: "asc" }], "");
     const limit = Math.min(Math.max(args.limit ?? 100, 0), 1000);
     const rows = await all<WorkingRow>(
       this.db,
@@ -1133,6 +1136,8 @@ export class Engine {
       });
     }
     const action: WriteAction = existing ? "update" : "create";
+    // A new document goes to the end of an ordered collection; a new translation takes its document's place.
+    const position = existing ? undefined : await this.newPosition(input.type, id);
     const { doc, issues } = await this.prepare(schema, input.type, id, locale, action, input.data, session);
     if(input.publish && issues.length) throw new HttpError(422, "Validation failed", { issues });
     assignKeys(schema, doc, () => newId("blk"));
@@ -1148,7 +1153,7 @@ export class Engine {
       existing
         ? this.orm.update(documents).set({ schema_hash: this.state.schemaHash, updated_at: now, updated_by: updatedBy })
           .where(and(eq(documents.id, id), eq(documents.locale, locale)))
-        : this.orm.insert(documents).values({ id, type: input.type, locale, schema_hash: this.state.schemaHash, created_at: now, updated_at: now, updated_by: updatedBy }),
+        : this.orm.insert(documents).values({ id, type: input.type, locale, schema_hash: this.state.schemaHash, created_at: now, updated_at: now, updated_by: updatedBy, position }),
       existing?.published && deepEqual(doc, parseCopy(schema, existing.published))
         ? this.orm.delete(branches).where(ownBranch)
         : this.orm.insert(branches)
@@ -1605,6 +1610,71 @@ export class Engine {
     if(this.isPages(type)) await this.resumePausedRedirects(id);
     const redirected = options.redirectTo ? await this.redirectAfterTrash(type, id, rows, options.redirectTo) : undefined;
     return { deleted: true, trash: trash.id, ...(redirected ? { redirects: redirected } : {}) };
+  }
+
+  // --- Order ---------------------------------------------------------------------
+
+  /** Whether the collection is `ordered: true`: dragged into order, which is its default sort. */
+  isOrdered(type: string): boolean {
+    return Boolean(this.config.collections[type]?.ordered);
+  }
+
+  /** The position a new document (or translation) of `type` takes: its other rows', else after the last. Null when not ordered. */
+  private async newPosition(type: string, id: string): Promise<string | null> {
+    if(!this.isOrdered(type)) return null;
+    const own = await first<{ position: string | null }>(this.db, "SELECT position FROM vibe_documents WHERE id = ? AND position IS NOT NULL LIMIT 1", [id]);
+    if(own?.position) return own.position;
+    return positionBetween(await this.lastPosition(type), null);
+  }
+
+  private async lastPosition(type: string): Promise<string | null> {
+    const row = await first<{ position: string | null }>(this.db, "SELECT MAX(position) AS position FROM vibe_documents WHERE type = ?", [type]);
+    return row?.position ?? null;
+  }
+
+  /** Where a document coming back from the trash goes: where it was if no other document holds that place now, else last. */
+  private async restoredPosition(type: string, id: string, was: string | null): Promise<string | null> {
+    if(!this.isOrdered(type)) return was;
+    const own = await first<{ position: string | null }>(this.db, "SELECT position FROM vibe_documents WHERE id = ? AND position IS NOT NULL LIMIT 1", [id]);
+    if(own?.position) return own.position;
+    if(isPositionKey(was) && !(await first(this.db, "SELECT 1 FROM vibe_documents WHERE type = ? AND position = ? LIMIT 1", [type, was]))) return was;
+    return positionBetween(await this.lastPosition(type), null);
+  }
+
+  /**
+   * Moves a document of an ordered collection to just before or after another. Writes only the moved
+   * document's position, on all its locale rows, unless the collection has documents without a valid,
+   * distinct position (made before it was ordered), which are numbered once in their current order first.
+   * The order is live at once: it isn't content, so it leaves nothing to publish and clashes with no edit.
+   */
+  async reorder(type: string, id: string, target: { before?: string, after?: string }) {
+    getSchema(this.config, type);
+    this.writer({ action: "publish", type });
+    if(!this.isOrdered(type)) throw new HttpError(400, `"${type}" isn't ordered. Set \`ordered: true\` on the collection to order its documents.`);
+    const otherId = target.before ?? target.after;
+    if(!otherId || (target.before && target.after)) throw new HttpError(400, "Give exactly one of `before` and `after`: the document this one goes next to");
+    if(otherId === id) throw new HttpError(400, "A document can't move next to itself");
+    // One row per document: they share a position across locales.
+    let rows = await all<{ id: string, position: string | null }>(this.db,
+      `SELECT id, MAX(position) AS position, MIN(created_at) AS created_at FROM vibe_documents WHERE type = ? GROUP BY id
+        ORDER BY position IS NULL, position, created_at, id`, [type]);
+    if(!rows.some(row => row.id === id)) throw new HttpError(404, "Document not found");
+    if(!rows.some(row => row.id === otherId)) throw new HttpError(404, `No ${type} document "${otherId}" to move next to`);
+    const statements = [];
+    const valid = rows.every((row, i) => isPositionKey(row.position) && (i === 0 || rows[i - 1]!.position! < row.position));
+    if(!valid) {
+      // Number every document in its current order, once.
+      const keys = positionsAfter(null, rows.length);
+      rows = rows.map((row, i) => ({ ...row, position: keys[i]! }));
+      statements.push(...rows.filter(row => row.id !== id).map(row => this.orm.update(documents).set({ position: row.position }).where(eq(documents.id, row.id))));
+    }
+    const rest = rows.filter(row => row.id !== id);
+    const at = rest.findIndex(row => row.id === otherId) + (target.after ? 1 : 0);
+    const position = positionBetween(rest[at - 1]?.position ?? null, rest[at]?.position ?? null);
+    statements.push(this.orm.update(documents).set({ position }).where(eq(documents.id, id)));
+    await this.batch(statements);
+    this.note({ id, ...(target.before ? { before: target.before } : { after: target.after }) });
+    return { id, position, before: rest[at]?.id ?? null, after: rest[at - 1]?.id ?? null };
   }
 
   /** Document rows with their branches, as the trash keeps them. */
@@ -2574,6 +2644,8 @@ export class Engine {
     // Files it used that were deleted since come back with it, so its references still resolve.
     const files = await this.orm.select().from(trash).where(eq(trash.kind, "asset"));
     const used = files.filter(file => docs.some(d => JSON.stringify(d).includes(`\\"${file.item_id}\\"`)));
+    // Back where it was in an ordered collection, unless another document took that place meanwhile; else last.
+    const position = await this.restoredPosition(type, row.item_id, docs.find(d => d.position)?.position ?? null);
     await this.batch([
       ...docs.map(d => this.orm.insert(documents).values({
         id: d.id,
@@ -2585,7 +2657,8 @@ export class Engine {
         created_at: d.created_at,
         updated_at: d.updated_at,
         published_at: d.published_at,
-        updated_by: d.updated_by
+        updated_by: d.updated_by,
+        position
       })),
       ...docs.flatMap(d => trashedBranches(d).map(b => this.orm.insert(branches).values(b).onConflictDoNothing())),
       this.orm.delete(trash).where(eq(trash.id, id))

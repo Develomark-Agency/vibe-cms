@@ -5,7 +5,7 @@ import { type } from "./fields.ts";
 
 const schemaList = base({
   summary: "List content types",
-  description: "The site's content types and languages. Call `schema.get` for a type's fields before writing documents. The site's variables have their own actions (`variables.*`).",
+  description: "The site's content types and languages. `ordered` types keep the order editors drag them into (`documents.reorder`). Call `schema.get` for a type's fields before writing documents. The site's variables have their own actions (`variables.*`).",
   readOnly: true
 })
   .handler(({ context: { engine } }) => {
@@ -15,7 +15,7 @@ const schemaList = base({
       defaultLocale: config.defaultLocale,
       types: contentTypes(config).map(name => {
         const settings = config.collections?.[name];
-        return { type: name, label: settings?.label ?? null, singleton: settings?.singleton ?? false };
+        return { type: name, label: settings?.label ?? null, singleton: settings?.singleton ?? false, ordered: settings?.ordered ?? false };
       })
     };
   });
