@@ -90,7 +90,7 @@ A reference is checked against the target as it is now, not as it was when the r
         posts: v.array(v.ref("post"), { unique: true, exclusive: true })
 ```
 
-A post already in one series' live list is an issue in any other series' list ("Already in “Getting started”"), named in the picker before it's added. What counts is published: unpublished changes don't take an item, so whichever series is published with it first has it, and the other can't be published until it lets go. The check runs again inside the publish itself, so two series published at the same moment can't both take a post: one publishes, the other is refused with the issue. A scheduled publish whose item was taken meanwhile is dropped, and the document shows why.
+A post already in one series' live list is an issue in any other series' list ("Already in “Getting started”"), named in the picker before it's added. What counts is published: unpublished changes don't take an item, so whichever series is published with it first has it, and the other can't be published until it lets go. The check runs again inside the publish itself, so two series published at the same moment can't both take a post: one publishes, the other is refused with the issue. A scheduled publish whose item was taken meanwhile is dropped, and the document shows why. Unpublishing or deleting a series lets go of its posts; restoring it from the trash is refused while another series has one of them live.
 
 `exclusive` is for lists of references to one content type, as a top-level field; `defineConfig` throws otherwise. For "no two documents share a value" on text, use `unique` on a top-level text field (`vibe-cms docs schemas`).
 

@@ -1420,7 +1420,8 @@ export class Engine {
    */
   async checkWhere(schema: AnySchema, value: unknown, locale: string): Promise<Issue[]> {
     if(!hasWhere(schema)) return [];
-    const refs = findReferences(schema, value).filter(f => f.kind === "ref" && (f.schema as RefSchema).where && (f.schema as RefSchema).to);
+    // Fields whose `when` doesn't hold aren't checked or published, so neither are their references.
+    const refs = findReferences(schema, stripInactive(schema, value)).filter(f => f.kind === "ref" && (f.schema as RefSchema).where && (f.schema as RefSchema).to);
     if(refs.length === 0) return [];
     const copies = await this.whereCopies(refs.map(ref => ref.value as string), locale);
     const issues: Issue[] = [];
@@ -1601,6 +1602,8 @@ export class Engine {
     const target = ref.to ?? input.target;
     if(!target) throw new HttpError(400, "Name the content type to choose from: `target`");
     if(ref.to && input.target && input.target !== ref.to) throw new HttpError(400, `"${input.field}" references ${ref.to} documents`);
+    // Owners are documents of `type`, named by title, so reading them needs that type too.
+    require(this.state, this.scope.session, { action: "read", type: input.type });
     require(this.state, this.scope.session, { action: "read", type: target });
     getSchema(this.config, target);
     const source = this.source(target, locale, true);
@@ -2176,8 +2179,12 @@ export class Engine {
           }).where(and(eq(documents.id, item.id), eq(documents.locale, item.locale))),
           ...guards,
           this.orm.delete(schedules).where(and(eq(schedules.id, item.id), eq(schedules.locale, item.locale), eq(schedules.action, "publish")))
-        ]).then(() => true, (error: unknown) => {
-          if(!guards.length) throw error;
+        ]).then(() => true, async (error: unknown) => {
+          if(!guards.length || !schema) throw error;
+          // Only a taken item drops the schedule; anything else fails this run and is retried on the next.
+          const version = await first<{ data: string }>(this.db, "SELECT data FROM vibe_versions WHERE id = ? AND locale = ? AND ver = ?", [item.id, item.locale, item.ver]);
+          const taken = version ? await this.checkExclusive(schema, item.type, item.id, item.locale, parseCopy(schema, version.data)) : [];
+          if(!taken.length) throw error;
           return false;
         });
         if(!published) {
@@ -2975,6 +2982,9 @@ export class Engine {
     const used = files.filter(file => docs.some(d => JSON.stringify(d).includes(`\\"${file.item_id}\\"`)));
     // Back where it was in an ordered collection, unless another document took that place meanwhile; else last.
     const position = await this.restoredPosition(type, row.item_id, docs.find(d => d.position)?.position ?? null);
+    // Its live copies come back live, so an `exclusive` item another document published meanwhile stops it.
+    const schema = getSchema(this.config, type);
+    const guards = docs.flatMap(d => (d.published ? this.exclusiveGuards(schema, d.id, d.locale) : []));
     await this.batch([
       ...docs.map(d => this.orm.insert(documents).values({
         id: d.id,
@@ -2990,13 +3000,24 @@ export class Engine {
         position
       })),
       ...docs.flatMap(d => trashedBranches(d).map(b => this.orm.insert(branches).values(b).onConflictDoNothing())),
+      ...guards,
       this.orm.delete(trash).where(eq(trash.id, id))
-    ]);
+    ]).catch(async (error: unknown) => {
+      if(!guards.length) throw error;
+      for(const d of docs) {
+        if(!d.published) continue;
+        const taken = await this.checkExclusive(schema, type, d.id, d.locale, parseCopy(schema, d.published));
+        if(taken.length) {
+          const owner = /“.*”/.exec(taken[0]!.message)?.[0] ?? "another document";
+          throw new HttpError(409, `It can't come back live: an item of its list is already in ${owner}, and can only be in one. Remove it there first, then restore`, { issues: taken });
+        }
+      }
+      throw error;
+    });
     // The page is back: a redirect made when it was trashed would hide it.
     if(!row.locale) await this.state.redirects.removeAutomatic(row.item_id, { source: "trash" }).catch(() => {});
     // Coming back is arriving at its addresses again, so rules made there meanwhile are paused.
     if(this.isPages(type)) {
-      const schema = getSchema(this.config, type);
       for(const d of docs) {
         const url = d.published ? this.documentUrl(type, parseCopy(schema, d.published), row.item_id, d.locale) : null;
         if(url) await this.pauseRedirectAt(row.item_id, url).catch(() => {});

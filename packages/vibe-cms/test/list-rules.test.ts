@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { defineConfig } from "../src/config.ts";
+import { issueSession } from "../src/handler/auth.ts";
 import { createHandler } from "../src/handler/index.ts";
 import type { D1, D1Statement } from "../src/handler/platform.ts";
 import { matches } from "../src/schema/conditions.ts";
@@ -27,6 +28,10 @@ const serviceMap = v.object({
   plain: v.optional(v.ref("town", { where: { hasPage: false } }))
 });
 const post = v.object({ title: v.text(), tags: v.array(v.ref("service"), { unique: true }) });
+const promo = v.object({
+  showTown: v.optional(v.boolean()),
+  town: v.optional(v.ref("town", { where: { hasPage: true }, when: { showTown: true } }))
+});
 
 const config = defineConfig({
   collections: {
@@ -34,7 +39,8 @@ const config = defineConfig({
     service: { schema: service },
     serviceCategory: { schema: serviceCategory },
     serviceMap: { schema: serviceMap, singleton: true },
-    post: { schema: post }
+    post: { schema: post },
+    promo: { schema: promo }
   }
 });
 
@@ -143,7 +149,7 @@ const pending: Array<Promise<unknown>> = [];
 const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p.catch(() => {})), passThroughOnException() {} };
 
 function setup() {
-  const env = { DB: createD1(), MEDIA: createR2() };
+  const env = { DB: createD1({ roles: { serviceReader: { service: ["read"] } } }), MEDIA: createR2() };
   const vibe = createHandler(config, { dev: true, bindings: (e: typeof env) => ({ db: e.DB as D1, storage: e.MEDIA }) });
   let token = "";
   async function action(name: string, input: unknown) {
@@ -159,6 +165,11 @@ function setup() {
     vibe,
     action,
     client: () => vibe.client(env),
+    async signInAs(session: { sub: string, roles: string[] }) {
+      await vibe.handle(new Request("https://site.test/_vibe/api/info"), env, ctx as never);
+      const siteId = (env.DB.sqlite.query("SELECT value FROM vibe_meta WHERE key = 'site_id'").get() as { value: string }).value;
+      token = (await issueSession(env.DB as never, session, siteId, "https://site.test")).token;
+    },
     async signIn() {
       const response = await vibe.handle(new Request("https://site.test/_vibe/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dev: true }) }), env, ctx as never);
       token = ((await response.json()) as { token: string }).token;
@@ -246,6 +257,14 @@ describe("where", () => {
     expect((await t.action("documents.update", { type: "serviceMap", id: "map", data: { fl: { name: "Florida", towns: [] }, plain: miami } })).body.issues).toHaveLength(1);
   });
 
+  test("a reference in a field whose when doesn't hold isn't checked", async () => {
+    const { tampa } = await towns();
+    const hidden = await t.action("documents.create", { type: "promo", data: { showTown: false, town: tampa }, publish: true });
+    expect(hidden.status).toBe(200);
+    const shown = await t.action("documents.update", { type: "promo", id: hidden.body.id, data: { showTown: true, town: tampa } });
+    expect(shown.body.issues).toHaveLength(1);
+  });
+
   test("the picker offers only matching documents", async () => {
     const { miami, tampa } = await towns();
     const choices = await t.action("documents.choices", { type: "serviceMap", field: "fl.towns", id: "map" });
@@ -259,6 +278,13 @@ describe("where", () => {
     // Item paths with indexes work as well.
     expect((await t.action("documents.choices", { type: "serviceMap", field: "fl.towns.3" })).body.results).toHaveLength(2);
     expect((await t.action("documents.choices", { type: "serviceMap", field: "fl.name" })).status).toBe(400);
+  });
+
+  test("the picker needs read access to the type with the field too, not only the documents offered", async () => {
+    const packing = await create("service", { name: "Packing" });
+    await create("serviceCategory", { name: "Secret plans", services: [packing] });
+    await t.signInAs({ sub: "reader", roles: ["serviceReader"] });
+    expect((await t.action("documents.choices", { type: "serviceCategory", field: "services" })).status).toBe(403);
   });
 });
 
@@ -362,6 +388,39 @@ describe("exclusive", () => {
     expect(after.body.published).toBeNull();
     expect(after.body.schedules).toEqual([]);
     expect(after.body.issues).toHaveLength(1);
+  });
+
+  test("a scheduled publish that fails for another reason stays scheduled", async () => {
+    const { packing } = await services();
+    const extras = await create("serviceCategory", { name: "Extras", services: [packing] }, false);
+    const runAt = new Date(Date.now() + 60_000);
+    await t.action("documents.schedule", { type: "serviceCategory", id: extras, action: "publish", runAt: runAt.toISOString() });
+    const db = t.env.DB as D1;
+    const batch = db.batch.bind(db);
+    // The publish's batch fails once; later ones go through.
+    db.batch = async () => {
+      db.batch = batch;
+      throw new Error("D1 is having a moment");
+    };
+    await t.vibe.scheduled({ scheduledTime: runAt.getTime() + 1000, cron: "* * * * *" } as never, t.env, ctx as never).catch(() => {});
+    await Promise.all(pending.splice(0));
+    const after = await t.action("documents.get", { type: "serviceCategory", id: extras });
+    expect(after.body.published).toBeNull();
+    expect(after.body.schedules).toHaveLength(1);
+  });
+
+  test("a document restored from the trash can't bring back an item another document took meanwhile", async () => {
+    const { packing } = await services();
+    const moving = await create("serviceCategory", { name: "Moving", services: [packing] });
+    expect((await t.action("documents.delete", { type: "serviceCategory", id: moving })).status).toBe(200);
+    await create("serviceCategory", { name: "Extras", services: [packing] });
+    const item = (await t.action("trash.list", {})).body.items[0];
+    const restored = await t.action("trash.restore", { id: item.id });
+    expect(restored.status).toBe(409);
+    expect(restored.body.error).toContain("“Extras”");
+    // Still in the trash, and nothing came back.
+    expect((await t.action("trash.list", {})).body.items).toHaveLength(1);
+    expect((await t.action("documents.get", { type: "serviceCategory", id: moving })).status).toBe(404);
   });
 
   test("with: the one document whose list has this one", async () => {
