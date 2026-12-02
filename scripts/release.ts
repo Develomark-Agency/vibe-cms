@@ -1,6 +1,6 @@
 /**
  * `bun release --version x.x.x`: pushes HEAD and waits for CI to pass on it, then bumps packages/vibe-cms to that
- * version, commits, tags `vX.Y.Z` and pushes. The tag triggers .github/workflows/release.yml, which compiles the package (`bun run package`: the panel, then
+ * version (and its entry in bun.lock), commits, tags `vX.Y.Z` and pushes. The tag triggers .github/workflows/release.yml, which compiles the package (`bun run package`: the panel, then
  * tsdown into dist), smoke-tests it under Node and opens a *draft* GitHub release
  * for you to review and publish on GitHub.
  *
@@ -55,7 +55,11 @@ if(!values["skip-ci-check"] && !values["no-push"]) {
 
 pkg.version = version;
 await Bun.write(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-await git("add", pkgPath);
+// bun.lock records each workspace package's version; refresh it (without installing) so the next `bun install`
+// doesn't leave a one-line change behind.
+const lock = Bun.spawn(["bun", "install", "--lockfile-only"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+if(await lock.exited) fail(`bun install --lockfile-only failed: ${(await new Response(lock.stderr).text()).trim()}`);
+await git("add", pkgPath, path.join(root, "bun.lock"));
 await git("commit", "-m", `Release ${version}`);
 await git("tag", "-a", tag, "-m", `Release ${version}`);
 console.log(`✓ Committed and tagged ${tag} on ${branch}`);
