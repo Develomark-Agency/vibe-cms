@@ -15,7 +15,8 @@ import { blocks, defineBlock, type BlockDefinition } from "./define.ts";
 const buttons = v.array(
   v.object({
     label: v.text({ min: 1, max: 40 }),
-    href: v.text({ min: 1, label: "Link", description: "A URL, or a path on this site like /contact" }),
+    // Stored as text before it was a link: `fromText` reads that text, and saving stores the link.
+    href: v.link({ external: true, fromText: true, label: "Link", description: "A page on this site, or a URL" }),
     style: v.enum(["primary", "secondary"])
   }, { label: "Button" }),
   { max: 3, label: "Buttons" }
