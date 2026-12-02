@@ -81,6 +81,7 @@ How they behave:
 - `documents_update` replaces your copy's fields. Pass `updatedAt` and `baseVer` from `documents_get` as `baseUpdatedAt` and `baseVer`.
 - `documents_publish` merges everyone's unpublished changes. When two people changed the same thing it fails with `CONFLICT`; `documents_changes` shows both sides. With `dryRun: true` it runs every check (plugin hooks included) without publishing, answering `{ ok: true }` or the error publishing would give: use it to check a document will publish before asking someone to publish it. See `vibe-cms docs publishing`.
 - Media fields take `{ asset: "<id>" }` plus their per-usage fields (like `alt`): upload with `assets_upload` (file as `{ name, type?, base64 }`) first. See `vibe-cms docs media`.
+- Fields with a condition (`x-when` in `schema_get`, e.g. `{ "hasPage": true }`) apply only when their siblings have those values. Otherwise they're ignored: not checked or published, and a write that sets one gets an `issues` note. Set the controlling field first.
 - References take document IDs (`vibe-cms docs references`); translations take a `locale` (`vibe-cms docs localization`).
 - Link fields take `{ to: { type, id }, anchor? }` for a page on the site, or `{ href }` for a URL where the field allows one. `links_match` turns a path into the link for the document there; `links_search` finds documents to link to (`vibe-cms docs links`).
 - Deleting moves things to the trash; `trash_purge` and `trash_empty` can't be undone.

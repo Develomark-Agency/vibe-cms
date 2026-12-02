@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { applies } from "../../schema/conditions.ts";
 import { ChevronLeftIcon, RotateCcwIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { diff, withPositionalKeys, type CheckedChange } from "../../changes/index.ts";
@@ -189,7 +190,7 @@ function Versions({ type, id, liveVer, canRestore, editorPath }: { type: string,
         {!view ? <Delayed><Skeleton className="h-40 w-full" /></Delayed> : <div key={whole ? "whole" : "changes"} className={cn(toggled && "rise-in")}>{
           whole ? (
             <div className="pointer-events-none flex flex-col gap-6 rounded-[16px] p-5 elevated">
-              {Object.entries(schema.shape).map(([key, field]) => (
+              {Object.entries(schema.shape).filter(([, field]) => applies(field, view.data.data)).map(([key, field]) => (
                 <Field key={key} schema={field} name={key} path={[key]} value={(view.data.data as DocumentData)[key]} issues={[]} readOnly doc={{ type, id }} onChange={() => {}} />
               ))}
             </div>

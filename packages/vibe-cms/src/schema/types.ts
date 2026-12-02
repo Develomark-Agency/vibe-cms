@@ -1,6 +1,9 @@
 import type { IconName } from "../icons.ts";
 import type { WidgetDescriptor } from "../descriptor.ts";
 import type { StandardProps } from "./standard.ts";
+import type { Condition } from "./conditions.ts";
+
+export type { Condition } from "./conditions.ts";
 
 /** Phantom carrier for a schema's stored (input) and query result (output) types. */
 export interface Types<I, O = I> {
@@ -30,6 +33,8 @@ export interface BaseSchema<I = unknown, O = I> {
   readOnly?: boolean,
   /** Not shown in the editor at all. */
   hidden?: boolean,
+  /** Applies only when sibling fields have these values. See {@link FieldOptions.when}. */
+  when?: Condition,
   readonly "~types"?: Types<I, O>,
   /**
    * Standard Schema and Standard JSON Schema, for the stored shape. Non-enumerable, so
@@ -50,8 +55,17 @@ export interface FieldOptions<T> {
   /** Shown but not editable, e.g. a value a plugin derives on write. */
   readOnly?: boolean,
   /** Not shown in the editor at all. */
-  hidden?: boolean
+  hidden?: boolean,
+  /**
+   * The field applies only when sibling fields (in the same object) have these values: `{ hasPage: true }`, or
+   * one of several, `{ kind: ["video", "embed"] }`. Otherwise it's hidden in the editor (its draft value kept),
+   * not validated, and left out when publishing. Optional in query results. See `vibe-cms docs schemas`.
+   */
+  when?: Condition
 }
+
+/** `{ when }` when options set one, so the field is optional in the types. */
+export type When<O> = O extends { readonly when: infer C extends Condition } ? { when: C } : {};
 
 export interface TextOptions extends FieldOptions<string> {
   /** Minimum length. `min: 1` refuses empty strings. */
@@ -284,7 +298,7 @@ export type Output<S> = S extends { readonly "~types"?: Types<any, infer O> } ? 
 
 export type Simplify<T> = { [K in keyof T]: T[K] } & {};
 
-type OptionalKeys<S extends Shape> = { [K in keyof S]: S[K] extends OptionalSchema<any> ? K : never }[keyof S];
+type OptionalKeys<S extends Shape> = { [K in keyof S]: S[K] extends OptionalSchema<any> | { when: Condition } ? K : never }[keyof S];
 type RequiredKeys<S extends Shape> = Exclude<keyof S, OptionalKeys<S>>;
 
 export type ShapeInput<S extends Shape> = Simplify<

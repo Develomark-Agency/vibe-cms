@@ -76,6 +76,20 @@ export default defineConfig({
       })
     },
 
+    // Service areas: each town either has its own page or is only listed on a map. The page fields apply only
+    // when `hasPage` is on: hidden otherwise, not validated (so `body` can be required) and never published.
+    serviceArea: {
+      url: "/areas/{slug}",
+      schema: v.object({
+        name: v.text({ min: 1 }),
+        slug: v.text({ format: "slug", unique: true, indexed: true }),
+        hasPage: v.boolean({ label: "Has a page" }),
+        heading: v.optional(v.text({ label: "Page heading", when: { hasPage: true } })),
+        body: richText({ label: "Page text", min: 1, when: { hasPage: true } }),
+        faqs: v.array(v.ref("faq"), { label: "FAQs", when: { hasPage: true } })
+      })
+    },
+
     // People and proof: one collection each, referenced where shown.
     teamMember: {
       title: "name",
