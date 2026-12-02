@@ -44,6 +44,7 @@ export default defineConfig({
       schema: v.object({
         name: v.text({ min: 1 }),
         email: v.optional(v.text({ format: "email" })),
+        staff: v.optional(v.boolean({ label: "Staff writer" })),
         bio: v.optional(richText({ toolbar: "minimal" })),
         avatar: v.optional(image({ alt: "optional", aspectRatio: 1 })),
         // A framework-neutral widget, written against the plain `mount` contract.
@@ -58,7 +59,17 @@ export default defineConfig({
         tagline: v.optional(v.text()),
         // A button under the tagline: a post or page on the site (its address comes from the collection's
         // `preview`/`url`), or another website.
-        cta: v.optional(v.object({ label: v.text({ min: 1, max: 40 }), link: v.link({ external: true }) }, { label: "Call to action" }))
+        cta: v.optional(v.object({ label: v.text({ min: 1, max: 40 }), link: v.link({ external: true }) }, { label: "Call to action" })),
+        // Picked from staff writers only (`where`), each once (`unique`).
+        writers: v.array(v.ref("author", { where: { staff: true } }), { label: "Featured writers", unique: true })
+      })
+    },
+    // A reading order for related posts. `exclusive`: a post belongs to one series.
+    series: {
+      icon: "layers",
+      schema: v.object({
+        name: v.text({ min: 1 }),
+        posts: v.array(v.ref("post"), { unique: true, exclusive: true })
       })
     },
     // The built-in blocks plus the site's own; see src/pages/[...path].astro for rendering.

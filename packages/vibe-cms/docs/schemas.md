@@ -66,11 +66,11 @@ export const event = v.object({
 | `v.enum([...])` | one of the strings | `labels` (display label per value), `indexed` |
 | `v.literal(value)` | exactly that value | Mostly for telling union members apart |
 | `v.optional(schema)` | the inner value, or nothing | |
-| `v.array(item)` | array | `min`, `max` (items) |
+| `v.array(item)` | array | `min`, `max` (items), `unique` (no item twice), `exclusive` (a referenced document in one document's list only). See `vibe-cms docs references` |
 | `v.object({...})` | object | |
 | `v.record(value)` | object with any keys, each a `value` | No editor of its own; for widgets and data whose keys aren't known up front |
 | `v.union([...])` | one of the options | See `vibe-cms docs references` for refs, and Unions below |
-| `v.ref("type")` / `v.ref()` | document ID / `{ type, id }` | `indexed`. See `vibe-cms docs references` |
+| `v.ref("type")` / `v.ref()` | document ID / `{ type, id }` | `indexed`, `where` (only documents with these values, in the form `when` uses). See `vibe-cms docs references` |
 | `v.link()` | `{ to: { type, id }, anchor? }` or `{ href }` | `to` (collections), `external` (allow URLs). Queries add `href`. See `vibe-cms docs links` |
 | `v.asset()`, `image()`, `video()`, `file()` | `{ asset, …per-usage fields }` | See `vibe-cms docs media` |
 
@@ -113,7 +113,7 @@ kind: v.enum(["image", "video", "embed"]),
 url: v.text({ format: "url", when: { kind: ["video", "embed"] } })   // one of these values
 ```
 
-Every key in a condition must hold. While a field's condition doesn't hold:
+Every key in a condition must hold. A field without a value counts as `false`, so `{ hasPage: false }` holds for a document saved before `hasPage` existed. While a field's condition doesn't hold:
 
 - **Editor:** the field is hidden. Turning the condition back on shows it again with its value; drafts keep it.
 - **Validation:** it isn't checked, so `body` above is required only when `hasPage` is on.
@@ -121,7 +121,7 @@ Every key in a condition must hold. While a field's condition doesn't hold:
 - **Types:** a field with `when` is optional in `Infer` and `InferOutput`.
 - **Agents:** `schema_get` describes the condition (in the field's description and as `x-when`), and a write that sets a hidden field gets an `issues` entry saying it's ignored.
 
-Conditions are data: they compare siblings to fixed values only, equality or one of a list. They can't depend on a field that itself has `when`, and `defineConfig` throws, naming the fields, when one does, when it names a field that isn't a sibling, or when it compares a boolean, enum or literal against a value it can't hold. Anything more complex is a plugin's `content.beforeWrite` (`vibe-cms docs server-hooks`); genuinely different shapes are a union.
+Conditions are data: they compare siblings to fixed values only, equality or one of a list. A reference's `where` uses the same form on the referenced document's fields (`vibe-cms docs references`). They can't depend on a field that itself has `when`, and `defineConfig` throws, naming the fields, when one does, when it names a field that isn't a sibling, or when it compares a boolean, enum or literal against a value it can't hold. Anything more complex is a plugin's `content.beforeWrite` (`vibe-cms docs server-hooks`); genuinely different shapes are a union.
 
 ## Unions
 
@@ -153,7 +153,7 @@ export type EventResult = InferOutput<typeof event>;
 
 `Infer` and `InferOutput` (from `vibe-cms`) take a schema or a collection (`config.schemas.event`). They differ for media and links: the stored shape has `{ asset: "ast_…", alt }`, the output adds `url`, `width`, `mime` and so on; a link's output adds `href`. Query results are typed for you; see `vibe-cms docs queries`.
 
-Schemas are also Standard Schema: `config.schemas.event["~standard"].validate(value)` validates the stored shape (references and `unique` need the database, so only the engine checks those), and `~standard.jsonSchema.input()` returns JSON Schema.
+Schemas are also Standard Schema: `config.schemas.event["~standard"].validate(value)` validates the stored shape (references, `where`, `exclusive` and `unique` on text fields need the database, so only the engine checks those), and `~standard.jsonSchema.input()` returns JSON Schema.
 
 ## Changing a schema
 

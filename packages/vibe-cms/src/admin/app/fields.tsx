@@ -787,6 +787,15 @@ export function Collapse({ open, children }: { open: boolean, children: ReactNod
   );
 }
 
+/** The list a field is an item of, so a reference picker can leave out what `unique` lists already have. */
+export interface ListItems {
+  path: Path,
+  schema: ArraySchema,
+  items: readonly JsonValue[]
+}
+
+export const ListContext = sharedContext<ListItems | null>("vibe-cms:list-context", null);
+
 function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: ControlProps) {
   const s = schema as ArraySchema;
   const items = Array.isArray(value) ? value : [];
@@ -864,171 +873,173 @@ function ArrayControl({ schema, value, onChange, path, issues, readOnly, doc }: 
 
   const cards = !simple;
   return (
-    <div className="flex flex-col gap-2">
-      {variants && items.length > 1 && (
-        <div className="-mt-1 flex justify-end">
-          <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setCollapsed(collapsed.size === items.length ? new Set() : new Set(keys))}>
-            {collapsed.size === items.length ? <><ChevronsUpDownIcon /> Expand all</> : <><ChevronsDownUpIcon /> Collapse all</>}
-          </Button>
-        </div>
-      )}
-      {items.length === 0 && <p className="rounded-[14px] well px-3 py-4 text-center text-sm text-muted-foreground">{variants ? "No blocks yet" : "No items yet"}</p>}
-      {items.map((entry, i) => {
-        const key = keys[i]!;
-        const itemPath = [...path, i];
-        const hasIssues = issuesUnder(issues, itemPath).length > 0;
-        const isCollapsed = collapsed.has(key);
-        const controls = !readOnly && (
-          <div className="relative z-10 flex shrink-0 items-center opacity-60 transition-opacity group-hover/item:opacity-100">
-            <Tip label="Move up">
-              <Button variant="ghost" size="icon-xs" aria-label="Move up" disabled={i === 0} onClick={() => reorder(() => {
-                move(i, i - 1);
-                onChange(moveItem(items, i, i - 1));
-              })}><ChevronUpIcon /></Button>
-            </Tip>
-            <Tip label="Move down">
-              <Button variant="ghost" size="icon-xs" aria-label="Move down" disabled={i === items.length - 1} onClick={() => reorder(() => {
-                move(i, i + 1);
-                onChange(moveItem(items, i, i + 1));
-              })}><ChevronDownIcon /></Button>
-            </Tip>
-            {!simple && (
-              <Tip label="Duplicate">
-                <Button variant="ghost" size="icon-xs" aria-label="Duplicate" disabled={atMax} onClick={() => {
-                  insert(i + 1);
-                  onChange([...items.slice(0, i + 1), structuredClone(entry), ...items.slice(i + 1)]);
-                }}><CopyIcon /></Button>
-              </Tip>
-            )}
-            <Tip label="Remove">
-              <Button variant="ghost" size="icon-xs" aria-label="Remove" onClick={() => {
-                remove(i);
-                onChange(items.filter((_, j) => j !== i));
-              }}><Trash2Icon /></Button>
-            </Tip>
+    <ListContext.Provider value={{ path, schema: s, items }}>
+      <div className="flex flex-col gap-2">
+        {variants && items.length > 1 && (
+          <div className="-mt-1 flex justify-end">
+            <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setCollapsed(collapsed.size === items.length ? new Set() : new Set(keys))}>
+              {collapsed.size === items.length ? <><ChevronsUpDownIcon /> Expand all</> : <><ChevronsDownUpIcon /> Collapse all</>}
+            </Button>
           </div>
-        );
-        if(simple) {
-          return (
-            <motion.div key={key} layout={layout} layoutDependency={order} transition={LAYOUT} className="group/item flex items-start gap-1">
-              <div className="min-w-0 flex-1">
-                <Field bare schema={s.item} name={String(i)} path={itemPath} value={entry} issues={issues} readOnly={readOnly} doc={doc}
-                  onChange={next => onChange(items.map((v, j) => (j === i ? next ?? null : v)))} />
-              </div>
-              {controls}
-            </motion.div>
-          );
-        }
-        const variant = variants ? variants[variantIndex(item as UnionSchema, entry)] : undefined;
-        const VariantIcon = variant?.icon ? navIcons[variant.icon] : null;
-        const title = variant ? variantLabel(variant, i) : itemSummary(s.item, entry, i);
-        const detail = variant ? summarize(variant, entry) : undefined;
-        const target = dropTarget();
-        return (
-          <motion.div key={key} layout={layout} layoutDependency={order} transition={LAYOUT} className="relative flex flex-col"
-            onDragOver={event => {
-              if(dragFrom === null) return;
-              // Handled out here, not on the card, so the gaps and insert points between cards are valid drop spots too.
-              event.preventDefault();
-              event.stopPropagation();
-              const rect = event.currentTarget.getBoundingClientRect();
-              setDropAt(event.clientY < rect.top + rect.height / 2 ? i : i + 1);
-            }}
-            onDrop={event => {
-              if(dragFrom === null) return;
-              event.preventDefault();
-              event.stopPropagation();
-              drop();
-            }}
-
-          >
-            {!readOnly && cards && i > 0 && (
-              <InsertPoint
-                variants={variants}
-                disabled={atMax}
-                onInsert={next => insertAt(i, next)}
-                fallback={() => emptyValue(item)}
-              />
-            )}
-            {target === i && <DropLine />}
-            <div
-              className={cn(
-                "group/item overflow-hidden rounded-[14px] elevated transition-opacity",
-                hasIssues && "shadow-[0_0_0_1px_var(--destructive),var(--shadow-card)]",
-                dragFrom === i && "opacity-40"
+        )}
+        {items.length === 0 && <p className="rounded-[14px] well px-3 py-4 text-center text-sm text-muted-foreground">{variants ? "No blocks yet" : "No items yet"}</p>}
+        {items.map((entry, i) => {
+          const key = keys[i]!;
+          const itemPath = [...path, i];
+          const hasIssues = issuesUnder(issues, itemPath).length > 0;
+          const isCollapsed = collapsed.has(key);
+          const controls = !readOnly && (
+            <div className="relative z-10 flex shrink-0 items-center opacity-60 transition-opacity group-hover/item:opacity-100">
+              <Tip label="Move up">
+                <Button variant="ghost" size="icon-xs" aria-label="Move up" disabled={i === 0} onClick={() => reorder(() => {
+                  move(i, i - 1);
+                  onChange(moveItem(items, i, i - 1));
+                })}><ChevronUpIcon /></Button>
+              </Tip>
+              <Tip label="Move down">
+                <Button variant="ghost" size="icon-xs" aria-label="Move down" disabled={i === items.length - 1} onClick={() => reorder(() => {
+                  move(i, i + 1);
+                  onChange(moveItem(items, i, i + 1));
+                })}><ChevronDownIcon /></Button>
+              </Tip>
+              {!simple && (
+                <Tip label="Duplicate">
+                  <Button variant="ghost" size="icon-xs" aria-label="Duplicate" disabled={atMax} onClick={() => {
+                    insert(i + 1);
+                    onChange([...items.slice(0, i + 1), structuredClone(entry), ...items.slice(i + 1)]);
+                  }}><CopyIcon /></Button>
+                </Tip>
               )}
+              <Tip label="Remove">
+                <Button variant="ghost" size="icon-xs" aria-label="Remove" onClick={() => {
+                  remove(i);
+                  onChange(items.filter((_, j) => j !== i));
+                }}><Trash2Icon /></Button>
+              </Tip>
+            </div>
+          );
+          if(simple) {
+            return (
+              <motion.div key={key} layout={layout} layoutDependency={order} transition={LAYOUT} className="group/item flex items-start gap-1">
+                <div className="min-w-0 flex-1">
+                  <Field bare schema={s.item} name={String(i)} path={itemPath} value={entry} issues={issues} readOnly={readOnly} doc={doc}
+                    onChange={next => onChange(items.map((v, j) => (j === i ? next ?? null : v)))} />
+                </div>
+                {controls}
+              </motion.div>
+            );
+          }
+          const variant = variants ? variants[variantIndex(item as UnionSchema, entry)] : undefined;
+          const VariantIcon = variant?.icon ? navIcons[variant.icon] : null;
+          const title = variant ? variantLabel(variant, i) : itemSummary(s.item, entry, i);
+          const detail = variant ? summarize(variant, entry) : undefined;
+          const target = dropTarget();
+          return (
+            <motion.div key={key} layout={layout} layoutDependency={order} transition={LAYOUT} className="relative flex flex-col"
+              onDragOver={event => {
+                if(dragFrom === null) return;
+                // Handled out here, not on the card, so the gaps and insert points between cards are valid drop spots too.
+                event.preventDefault();
+                event.stopPropagation();
+                const rect = event.currentTarget.getBoundingClientRect();
+                setDropAt(event.clientY < rect.top + rect.height / 2 ? i : i + 1);
+              }}
+              onDrop={event => {
+                if(dragFrom === null) return;
+                event.preventDefault();
+                event.stopPropagation();
+                drop();
+              }}
+
             >
-              <div className="group/head relative flex items-center gap-1.5 border-b py-1.5 pr-2 pl-1 transition-colors duration-200 hover:bg-foreground/[0.04] data-[collapsed=true]:border-transparent" data-collapsed={isCollapsed}>
-                <Tip label="Drag to reorder">
+              {!readOnly && cards && i > 0 && (
+                <InsertPoint
+                  variants={variants}
+                  disabled={atMax}
+                  onInsert={next => insertAt(i, next)}
+                  fallback={() => emptyValue(item)}
+                />
+              )}
+              {target === i && <DropLine />}
+              <div
+                className={cn(
+                  "group/item overflow-hidden rounded-[14px] elevated transition-opacity",
+                  hasIssues && "shadow-[0_0_0_1px_var(--destructive),var(--shadow-card)]",
+                  dragFrom === i && "opacity-40"
+                )}
+              >
+                <div className="group/head relative flex items-center gap-1.5 border-b py-1.5 pr-2 pl-1 transition-colors duration-200 hover:bg-foreground/[0.04] data-[collapsed=true]:border-transparent" data-collapsed={isCollapsed}>
+                  <Tip label="Drag to reorder">
+                    <button
+                      type="button"
+                      aria-label={`Drag to reorder ${title}`}
+                      disabled={readOnly}
+                      draggable={!readOnly}
+                      onDragStart={event => {
+                        setDragFrom(i);
+                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.setData("application/x-vibe-item", String(i));
+                        setDragChip(event, detail ? `${title}: ${detail}` : title);
+                      }}
+                      onDragEnd={() => {
+                        setDragFrom(null);
+                        setDropAt(null);
+                      }}
+                      className="relative z-10 flex size-6 shrink-0 cursor-grab items-center justify-center rounded-[6px] text-muted-foreground/50 hover:bg-foreground/[0.05] hover:text-muted-foreground active:cursor-grabbing disabled:cursor-default"
+                    >
+                      <GripVerticalIcon className="size-3.5" />
+                    </button>
+                  </Tip>
                   <button
                     type="button"
-                    aria-label={`Drag to reorder ${title}`}
-                    disabled={readOnly}
-                    draggable={!readOnly}
-                    onDragStart={event => {
-                      setDragFrom(i);
-                      event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("application/x-vibe-item", String(i));
-                      setDragChip(event, detail ? `${title}: ${detail}` : title);
-                    }}
-                    onDragEnd={() => {
-                      setDragFrom(null);
-                      setDropAt(null);
-                    }}
-                    className="relative z-10 flex size-6 shrink-0 cursor-grab items-center justify-center rounded-[6px] text-muted-foreground/50 hover:bg-foreground/[0.05] hover:text-muted-foreground active:cursor-grabbing disabled:cursor-default"
+                    className="group/toggle flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-left text-sm outline-none after:absolute after:inset-0"
+                    aria-expanded={!isCollapsed}
+                    onClick={() => setCollapsed(prev => {
+                      const next = new Set(prev);
+                      if(next.has(key)) next.delete(key);
+                      else next.add(key);
+                      return next;
+                    })}
                   >
-                    <GripVerticalIcon className="size-3.5" />
+                    <ChevronRightIcon className={cn("-mr-2 size-3.5 w-0 shrink-0 text-muted-foreground opacity-0 transition-[opacity,rotate,width,margin] duration-200 group-hover/head:mr-0 group-hover/head:w-3.5 group-hover/head:opacity-100 group-focus-visible/toggle:mr-0 group-focus-visible/toggle:w-3.5 group-focus-visible/toggle:opacity-100", !isCollapsed && "rotate-90")} />
+                    {VariantIcon && <VariantIcon className="size-4 shrink-0 text-muted-foreground" />}
+                    <span className="shrink-0 font-medium">{title}</span>
+                    <ChangedInside path={itemPath} />
+                    {detail && <span className="min-w-0 truncate text-muted-foreground">{detail}</span>}
+                    {hasIssues && <span className="size-1.5 shrink-0 rounded-full bg-destructive" />}
                   </button>
-                </Tip>
-                <button
-                  type="button"
-                  className="group/toggle flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch text-left text-sm outline-none after:absolute after:inset-0"
-                  aria-expanded={!isCollapsed}
-                  onClick={() => setCollapsed(prev => {
-                    const next = new Set(prev);
-                    if(next.has(key)) next.delete(key);
-                    else next.add(key);
-                    return next;
-                  })}
-                >
-                  <ChevronRightIcon className={cn("-mr-2 size-3.5 w-0 shrink-0 text-muted-foreground opacity-0 transition-[opacity,rotate,width,margin] duration-200 group-hover/head:mr-0 group-hover/head:w-3.5 group-hover/head:opacity-100 group-focus-visible/toggle:mr-0 group-focus-visible/toggle:w-3.5 group-focus-visible/toggle:opacity-100", !isCollapsed && "rotate-90")} />
-                  {VariantIcon && <VariantIcon className="size-4 shrink-0 text-muted-foreground" />}
-                  <span className="shrink-0 font-medium">{title}</span>
-                  <ChangedInside path={itemPath} />
-                  {detail && <span className="min-w-0 truncate text-muted-foreground">{detail}</span>}
-                  {hasIssues && <span className="size-1.5 shrink-0 rounded-full bg-destructive" />}
-                </button>
-                {previewing && (
-                  <Tip label="Show in preview (as last saved)">
-                    <Button variant="ghost" size="icon-xs" className="relative z-10" aria-label="Show in preview" onClick={() => focusPreviewBlock(i, typeof (entry as { _key?: unknown } | null)?._key === "string" ? (entry as { _key: string })._key : undefined)}>
-                      <LocateFixedIcon />
-                    </Button>
-                  </Tip>
-                )}
-                {controls}
-              </div>
-              <Collapse open={!isCollapsed}>
-                <div className="p-4">
-                  <Field
-                    bare
-                    schema={variant ?? s.item}
-                    name={String(i)}
-                    path={itemPath}
-                    value={entry}
-                    issues={issues}
-                    readOnly={readOnly}
-                    doc={doc}
-                    onChange={next => onChange(items.map((v, j) => (j === i ? next ?? null : v)))}
-                  />
+                  {previewing && (
+                    <Tip label="Show in preview (as last saved)">
+                      <Button variant="ghost" size="icon-xs" className="relative z-10" aria-label="Show in preview" onClick={() => focusPreviewBlock(i, typeof (entry as { _key?: unknown } | null)?._key === "string" ? (entry as { _key: string })._key : undefined)}>
+                        <LocateFixedIcon />
+                      </Button>
+                    </Tip>
+                  )}
+                  {controls}
                 </div>
-              </Collapse>
-            </div>
-            {i === items.length - 1 && target === items.length && <DropLine />}
-          </motion.div>
-        );
-      })}
-      {addButton}
-    </div>
+                <Collapse open={!isCollapsed}>
+                  <div className="p-4">
+                    <Field
+                      bare
+                      schema={variant ?? s.item}
+                      name={String(i)}
+                      path={itemPath}
+                      value={entry}
+                      issues={issues}
+                      readOnly={readOnly}
+                      doc={doc}
+                      onChange={next => onChange(items.map((v, j) => (j === i ? next ?? null : v)))}
+                    />
+                  </div>
+                </Collapse>
+              </div>
+              {i === items.length - 1 && target === items.length && <DropLine />}
+            </motion.div>
+          );
+        })}
+        {addButton}
+      </div>
+    </ListContext.Provider>
   );
 }
 

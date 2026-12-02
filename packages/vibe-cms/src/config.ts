@@ -1,6 +1,7 @@
 import type { PluginDescriptor, PluginPermission } from "./descriptor.ts";
 import { setBreakpoints } from "./media/widths.ts";
 import { conditionErrors } from "./schema/conditions.ts";
+import { listRuleErrors } from "./schema/lists.ts";
 import type {
   AnySchema,
   ArraySchema,
@@ -300,6 +301,8 @@ export function defineConfig<const C extends ConfigInput>(input: C & ConfigCheck
   }
   const conditionProblems = Object.entries(input.collections).flatMap(([name, { schema }]) => conditionErrors(schema, `content type "${name}"`));
   if(conditionProblems.length) throw new Error(`vibe-cms: ${conditionProblems.join("; ")}. See \`vibe-cms docs schemas\` (Conditional fields).`);
+  const listProblems = listRuleErrors(input.collections);
+  if(listProblems.length) throw new Error(`vibe-cms: ${listProblems.join("; ")}. See \`vibe-cms docs references\` (Rules for lists).`);
   const pageTypes = Object.keys(input.collections).filter(name => isPageSchema(input.collections[name]!.schema));
   if(pageTypes.length > 1) {
     throw new Error(`vibe-cms: a site has at most one pages collection, but ${pageTypes.map(name => `"${name}"`).join(" and ")} all use pageSchema(). Merge them, or give the extra ones their own schema and a \`url\`.`);

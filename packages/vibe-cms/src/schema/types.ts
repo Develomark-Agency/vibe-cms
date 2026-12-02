@@ -164,15 +164,31 @@ export interface ArrayOptions<T> extends FieldOptions<T[]> {
   /** Fewest items. */
   min?: number,
   /** Most items. */
-  max?: number
+  max?: number,
+  /**
+   * No item twice in this list: the picker hides items already in it, and a duplicate is an issue. References
+   * compare by document, files by asset, other items by value. See `vibe-cms docs references`.
+   */
+  unique?: boolean,
+  /**
+   * Lists of references only, as a top-level field: a document can be in this field on only one document of the
+   * collection (a service in one category). Checked when publishing; `with` finds the one owner.
+   * See `vibe-cms docs references`.
+   */
+  exclusive?: boolean
 }
 
 export interface ArraySchema<S extends AnySchema = AnySchema> extends BaseSchema<Array<Input<S>>, Array<Output<S>>> {
   type: "array",
   item: S,
   min?: number,
-  max?: number
+  max?: number,
+  unique?: boolean,
+  exclusive?: boolean
 }
+
+/** `{ exclusive: true }` when options set it, so reverse lookups (`with`) know they find one document. */
+export type Exclusive<O> = O extends { readonly exclusive: true } ? { exclusive: true } : {};
 
 export interface RecordOptions<T> extends FieldOptions<Record<string, T>> {}
 
@@ -211,13 +227,20 @@ export type RefValue<To extends string | undefined> = To extends string ? string
 
 export interface RefOptions extends FieldOptions<any> {
   /** Adds a database index, for references you filter by. */
-  indexed?: boolean
+  indexed?: boolean,
+  /**
+   * Only documents whose top-level fields have these values, in the same form as `when`: `{ state: ["FL"] }`,
+   * `{ hasPage: true }`. The picker offers only those; a reference to any other is an issue, also when the
+   * document changes later. Needs a target (`v.ref("type", …)`). See `vibe-cms docs references`.
+   */
+  where?: Condition
 }
 
 export interface RefSchema<To extends string | undefined = string | undefined> extends BaseSchema<RefValue<To>> {
   type: "ref",
   to?: To,
-  indexed?: boolean
+  indexed?: boolean,
+  where?: Condition
 }
 
 /** A link field's target: a document of one of the field's collections. */

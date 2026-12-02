@@ -243,10 +243,28 @@ type ReverseTarget<Cfg, K> = K extends keyof SchemasOf<Cfg>
   ? K
   : K extends `${infer Base}s` ? Base extends keyof SchemasOf<Cfg> ? Base : never : never;
 
+type NameOf<C> = C extends CollectionMarker<infer N, any> ? N : never;
+
+/** The field types of a collection that point at `To`: what a reverse `with` follows. */
+type RefsTo<Sh, To> = {
+  [K in keyof Sh]: Unwrap<Sh[K]> extends RefSchema<infer T> ? (To extends T ? Unwrap<Sh[K]> : never)
+    : Unwrap<Sh[K]> extends ArraySchema<infer I> ? (I extends RefSchema<infer T> ? (To extends T ? Unwrap<Sh[K]> : never) : never)
+      : never
+}[keyof Sh];
+
+/** Whether `Source` points at `To` only through `exclusive` lists, so `with: { source: true }` finds one document. */
+type OwnedBy<Cfg, Source extends keyof SchemasOf<Cfg>, To> = [RefsTo<ShapeOf<SchemasOf<Cfg>[Source]>, To>] extends [never]
+  ? false
+  : [RefsTo<ShapeOf<SchemasOf<Cfg>[Source]>, To>] extends [{ exclusive: true }] ? true : false;
+
+type ReverseResult<Cfg, K, Spec> = Result<Cfg, SchemasOf<Cfg>[ReverseTarget<Cfg, K>], Spec extends { with: infer N } ? N : {}>;
+
 type Expansions<Cfg, C, W> = {
   [K in keyof W]: K extends keyof ShapeOf<C>
     ? ExpandField<Cfg, ShapeOf<C>[K], W[K]>
-    : Array<Result<Cfg, SchemasOf<Cfg>[ReverseTarget<Cfg, K>], W[K] extends { with: infer N } ? N : {}>>
+    : K extends keyof SchemasOf<Cfg>
+      ? OwnedBy<Cfg, K, NameOf<C>> extends true ? ReverseResult<Cfg, K, W[K]> | null : Array<ReverseResult<Cfg, K, W[K]>>
+      : Array<ReverseResult<Cfg, K, W[K]>>
 };
 
 /** A query result with `with:` expansions applied. */
@@ -258,6 +276,9 @@ export type Result<Cfg, C, W = {}> = {} extends W
 type RefKeys<Sh> = { [K in keyof Sh]: Unwrap<Sh[K]> extends RefSchema<any> | ArraySchema<RefSchema<any>> ? K : never }[keyof Sh];
 export type WithFor<Cfg, C> = { [K in RefKeys<ShapeOf<C>>]?: true | WithOptions } & {
   [K in keyof SchemasOf<Cfg> as `${K & string}s`]?: true | WithOptions
+} & {
+  // The one document whose `exclusive` list has this one: `with: { serviceCategory: true }`.
+  [K in keyof SchemasOf<Cfg> as OwnedBy<Cfg, K, NameOf<C>> extends true ? K : never]?: true | WithOptions
 };
 
 /** `cms.query(collection)`. Each method returns a lazy request: it runs when awaited, or in `cms.batch`. */

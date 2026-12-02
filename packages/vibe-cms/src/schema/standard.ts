@@ -111,12 +111,19 @@ function convert(schema: AnySchema): Record<string, unknown> {
       return annotate(schema, { type: "string", enum: [...(schema as EnumSchema).values] });
     case "array": {
       const s = schema as ArraySchema;
-      return annotate(s, {
+      const json = annotate(s, {
         type: "array",
         items: convert(s.item),
         ...(s.min !== undefined ? { minItems: s.min } : {}),
-        ...(s.max !== undefined ? { maxItems: s.max } : {})
+        ...(s.max !== undefined ? { maxItems: s.max } : {}),
+        ...(s.unique ? { uniqueItems: true } : {}),
+        ...(s.exclusive ? { "x-exclusive": true } : {})
       });
+      const notes = [
+        ...(s.unique ? ["No item may be in the list twice."] : []),
+        ...(s.exclusive ? ["A document can be in this list on only one document of this type: one already in another's list can't be published here until it's removed there."] : [])
+      ];
+      return notes.length ? { ...json, description: [json.description, ...notes].filter(Boolean).join(" ") } : json;
     }
     case "object":
       return annotate(schema, shapeSchema((schema as ObjectSchema).shape));
@@ -126,7 +133,15 @@ function convert(schema: AnySchema): Record<string, unknown> {
       return annotate(schema, { type: "object", additionalProperties: convert((schema as RecordSchema).value) });
     case "ref": {
       const s = schema as RefSchema;
-      if(s.to) return annotate(s, { type: "string", description: s.description ?? `ID of a document of type "${s.to}"` });
+      if(s.to) {
+        // `x-where` is the condition as data; the description says it in words for agents.
+        const only = s.where ? `Only a "${s.to}" whose ${describeCondition(s.where)}; others can't be published here.` : "";
+        return annotate(s, {
+          type: "string",
+          description: [s.description ?? `ID of a document of type "${s.to}"`, only].filter(Boolean).join(". "),
+          ...(s.where ? { "x-where": s.where } : {})
+        });
+      }
       return annotate(s, {
         type: "object",
         properties: { type: { type: "string", description: "Content type" }, id: { type: "string", description: "Document ID" } },

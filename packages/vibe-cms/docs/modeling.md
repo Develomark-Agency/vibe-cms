@@ -128,7 +128,7 @@ Avoids: hours as one free-text box (they're a list of day, opens and closes, so 
 
 ### Services with categories
 
-Categories are dragged into order (`ordered: true`). A category owns its member list, and so its order. A service doesn't point back at its category: a service belongs to one category, and the category's list is the only place that says so.
+Categories are dragged into order (`ordered: true`). A category owns its member list, and so its order. A service doesn't point back at its category: a service belongs to one category, and the category's list is the only place that says so. `exclusive` makes that a rule: a service already in one category's list can't be published in another's, and the picker shows where each one is ("Packing: in Moving"). `unique` keeps a service from being listed twice.
 
 ```ts
 // examples/schemas/src/modeling.ts
@@ -140,7 +140,8 @@ Categories are dragged into order (`ordered: true`). A category owns its member 
       schema: v.object({
         name: v.text({ min: 1 }),
         summary: v.optional(v.text({ multiline: true })),
-        services: v.array(v.ref("service"))
+        // `unique`: a service once per list. `exclusive`: a service in one category's list only.
+        services: v.array(v.ref("service"), { unique: true, exclusive: true })
       })
     },
     service: {
@@ -160,7 +161,7 @@ Categories are dragged into order (`ordered: true`). A category owns its member 
     },
 ```
 
-A category page lists its services in the editors' order, and a service page finds its category by filtering on the list:
+A category page lists its services in the editors' order, and a service page finds its one category with `with`:
 
 ```ts
 // examples/schemas/src/modeling-queries.ts
@@ -172,18 +173,15 @@ export async function servicesByCategory(cms: Cms) {
 }
 
 export async function serviceWithFaqs(cms: Cms, slug: string) {
-  const found = await cms.query(service).findFirst({ where: eq(service.slug, slug), with: { faqs: true } });
+  // `serviceCategory` (singular) is the one category whose `exclusive` list has this service, or null.
+  const found = await cms.query(service).findFirst({ where: eq(service.slug, slug), with: { faqs: true, serviceCategory: true } });
   if(!found) return null;
-  const [category, reviews] = await cms.batch([
-    // Which category lists this service: filter on the array of references.
-    cms.query(serviceCategory).findFirst({ where: has(serviceCategory.services, found.id) }),
-    cms.query(testimonial).findMany({ where: eq(testimonial.service, found.id) })
-  ]);
+  const reviews = await cms.query(testimonial).findMany({ where: eq(testimonial.service, found.id) });
+  return { service: found, category: found.serviceCategory, reviews };
+}
 ```
 
-Avoids: a `category` text field on the service; an `order` number on both; a singleton listing the categories to order them; FAQs typed again on every service (they're one collection, referenced).
-
-To refuse a service that two categories both list, add a check that queries the other categories: `vibe-cms docs server-hooks` has it as a recipe.
+Avoids: a `category` text field on the service; an `order` number on both; a singleton listing the categories to order them; FAQs typed again on every service (they're one collection, referenced); a plugin that refuses a service two categories list (`exclusive` does it, atomically with the publish).
 
 ### Locations and service areas
 
@@ -219,7 +217,7 @@ export function regionOf(state: (typeof STATES)[number]): string {
 export async function locationsInState(cms: Cms, state: (typeof STATES)[number]) {
 ```
 
-Avoids: free-text states; a stored `region` that can disagree with the state (if you need to filter by region, have a plugin fill a `readOnly` field: `vibe-cms docs server-hooks`); `hasPage` next to page content. The location's page exists when `page` does, and its address comes from the `url` template.
+Avoids: free-text states; a stored `region` that can disagree with the state (if you need to filter by region, have a plugin fill a `readOnly` field: `vibe-cms docs server-hooks`, or keep a list per region as in the service map below); `hasPage` next to page content. The location's page exists when `page` does, and its address comes from the `url` template.
 
 ### Service areas with or without a page
 
@@ -241,6 +239,36 @@ When the page content is a handful of fields on the same record, a `hasPage` swi
 ```
 
 Avoids: a plugin refusing "map-only town with page text" or "page without text"; optional page text that should be required. With `hasPage` off the fields are hidden, their values stay in the draft, and the published copy leaves them out, so queries for a map-only town return no `body` (its type is optional).
+
+### A service map: lists by region
+
+Editors order the locations of each region themselves, so each region is a list on a singleton. `where` lets a list take only locations in its region's states, and `featured` only service areas with a page:
+
+```ts
+// examples/schemas/src/modeling.ts
+    // Where the business works: a list per region, each taking only locations in that region's states (`where`),
+    // and featured areas only from those with a page. A location whose state changes is flagged in its old list.
+    serviceMap: {
+      singleton: true,
+      label: "Service map",
+      schema: v.object({
+        newEngland: v.array(v.ref("location", { where: { state: ["CT", "MA", "RI"] } }), { unique: true }),
+        midAtlantic: v.array(v.ref("location", { where: { state: ["NY"] } }), { unique: true }),
+        featured: v.array(v.ref("serviceArea", { where: { hasPage: true } }), { unique: true, label: "Featured areas" })
+      })
+    },
+```
+
+Each region's picker offers only its own locations, and one already in the list isn't offered again. When a location's state changes, the map shows the problem on that entry and can't be published until someone moves it. The live map stays as it was meanwhile.
+
+```ts
+// examples/schemas/src/modeling-queries.ts
+export async function serviceMapRegions(cms: Cms) {
+  // Each list holds only its region's locations, in the editors' order.
+  const map = await cms.query(serviceMap).findFirst({ with: { newEngland: true, midAtlantic: true } });
+```
+
+Avoids: a plugin that refuses a town under the wrong region, a duplicate town, or a town whose state change moves it out of its list; a `region` field stored next to the state.
 
 ### Team members, testimonials and FAQs
 

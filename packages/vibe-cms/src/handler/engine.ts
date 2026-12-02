@@ -19,7 +19,8 @@ import type {
   UnionSchema
 } from "../schema/types.ts";
 import { findReferences, hasLinks, isAssetValue, isRecord, mapLinks, pickUnionOption, schemaAt, shapeMismatches, validate, type FoundReference, type Issue } from "../schema/validate.ts";
-import { describeCondition, inactiveFields, stripInactive } from "../schema/conditions.ts";
+import { applies, describeCondition, inactiveFields, matches, stripInactive, type Condition as FieldCondition } from "../schema/conditions.ts";
+import { exclusiveFields, hasWhere } from "../schema/lists.ts";
 import { documentLink, isExternalHref, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../links.ts";
 import { findSections, hasSections, labelAt, resolveSections, sectionIds, sectionIssues } from "../sections.ts";
 import type { Session, WriteAction } from "../server/index.ts";
@@ -536,6 +537,25 @@ function mentions(id: string): SQL {
   )!;
 }
 
+/**
+ * A `where` (field values, as `when` has them) as a query condition. A field without a value matches `false`
+ * too, as `matches` has it.
+ */
+function whereQuery(condition: FieldCondition): Condition {
+  return {
+    op: "and",
+    conditions: Object.entries(condition).map(([key, expected]): Condition => {
+      const values: readonly unknown[] = Array.isArray(expected) ? expected : [expected ?? null];
+      const options: Condition[] = [];
+      const plain = values.filter((value): value is string | number | true => value !== null && value !== false);
+      if(plain.length) options.push({ op: "in", path: [key], values: plain });
+      if(values.includes(false)) options.push({ op: "eq", path: [key], value: false });
+      if(values.includes(false) || values.includes(null)) options.push({ op: "null", path: [key] });
+      return { op: "or", conditions: options };
+    })
+  };
+}
+
 export class Engine {
   constructor(
     readonly state: EngineState,
@@ -871,15 +891,18 @@ export class Engine {
     const source = key in this.config.schemas ? key : key.replace(/s$/, "");
     if(!(source in this.config.schemas)) throw new HttpError(400, `Can't expand "${key}": no field or content type by that name`);
     const sourceSchema = getSchema(this.config, source);
-    const fields: Array<{ key: string, array: boolean }> = [];
+    const fields: Array<{ key: string, array: boolean, exclusive: boolean }> = [];
     for(const [fieldKey, field] of Object.entries(sourceSchema.shape)) {
       const inner = unwrap(field);
-      if(inner.type === "ref" && (inner as RefSchema).to === type) fields.push({ key: fieldKey, array: false });
+      if(inner.type === "ref" && (inner as RefSchema).to === type) fields.push({ key: fieldKey, array: false, exclusive: false });
       if(inner.type === "array") {
         const item = unwrap((inner as ArraySchema).item);
-        if(item.type === "ref" && (item as RefSchema).to === type) fields.push({ key: fieldKey, array: true });
+        if(item.type === "ref" && (item as RefSchema).to === type) fields.push({ key: fieldKey, array: true, exclusive: Boolean((inner as ArraySchema).exclusive) });
       }
     }
+    // Named by its type (`serviceCategory`, not `serviceCategories`) and pointing here only through `exclusive`
+    // lists, it's the one document whose list has this one: a document, or null.
+    const single = key === source && fields.every(f => f.exclusive);
     if(fields.length === 0) throw new HttpError(400, `"${source}" has no reference to "${type}"`);
     const grouped = new Map<string, Doc[]>(docs.map(doc => [doc.id, []]));
     for(const chunk of chunks(docs.map(d => d.id), Math.floor(MAX_PARAMS / fields.length))) {
@@ -904,7 +927,7 @@ export class Engine {
     }
     for(const doc of docs) {
       const list = grouped.get(doc.id) ?? [];
-      doc[key] = opts.limit === undefined ? list : list.slice(0, opts.limit);
+      doc[key] = single ? list[0] ?? null : opts.limit === undefined ? list : list.slice(0, opts.limit);
     }
   }
 
@@ -1077,7 +1100,11 @@ export class Engine {
       publishedAt: iso(row?.published_at ?? null),
       schedules: scheduled.map(s => ({ action: s.action, runAt: iso(s.run_at)!, ver: s.ver, createdBy: s.created_by, redirect: s.redirect === 1 })),
       // Lets a translator start from the default locale's copy.
-      fallback: row ? null : JSON.parse(fallback.draft ?? "{}")
+      fallback: row ? null : JSON.parse(fallback.draft ?? "{}"),
+      // Problems other documents caused since this one was saved: a `where` target that changed, an `exclusive` item taken.
+      ...(row?.draft && (hasWhere(schema) || exclusiveFields(schema).length)
+        ? { issues: await this.relationIssues(schema, type, id, locale, parseCopy(schema, row.draft)) }
+        : {})
     };
   }
 
@@ -1299,6 +1326,8 @@ export class Engine {
       ...result.issues,
       ...after.check(result.value),
       ...await this.checkReferences(schema, result.value, id),
+      ...await this.checkWhere(schema, result.value, locale),
+      ...await this.checkExclusive(schema, type, id, locale, result.value),
       ...await this.checkUnique(schema, type, id, locale, result.value),
       ...this.checkPagePath(type, result.value),
       ...sectionIssues(schema, result.value)
@@ -1385,6 +1414,28 @@ export class Engine {
   }
 
   /**
+   * References with `where` must point at a document that matches it, as that document is now: worked out on
+   * every check rather than stored, so a reference is flagged as soon as its target stops matching (a town's
+   * state changes) and stops being flagged when it matches again. Missing targets are `checkReferences`' issue.
+   */
+  async checkWhere(schema: AnySchema, value: unknown, locale: string): Promise<Issue[]> {
+    if(!hasWhere(schema)) return [];
+    // Fields whose `when` doesn't hold aren't checked or published, so neither are their references.
+    const refs = findReferences(schema, stripInactive(schema, value)).filter(f => f.kind === "ref" && (f.schema as RefSchema).where && (f.schema as RefSchema).to);
+    if(refs.length === 0) return [];
+    const copies = await this.whereCopies(refs.map(ref => ref.value as string), locale);
+    const issues: Issue[] = [];
+    for(const ref of refs) {
+      const s = ref.schema as RefSchema;
+      const copy = copies.get(ref.value as string);
+      if(!copy || copy.type !== s.to || matches(s.where!, copy.data)) continue;
+      const shape = this.config.schemas[s.to!] ? getSchema(this.config, s.to!).shape : undefined;
+      issues.push({ path: ref.path, message: `“${this.titleOf(s.to!, copy.data)}” can't go here: only ${s.to} documents where ${describeCondition(s.where!, shape)}` });
+    }
+    return issues;
+  }
+
+  /**
    * Links to a section of a document whose blocks have IDs must name one of its sections: in its live copy or
    * anyone's unpublished changes, in any language. Documents without sections (pages from templates) take any
    * section ID. A section ID the writing document's links already had is kept, so a section renamed since
@@ -1411,6 +1462,26 @@ export class Engine {
       });
     }
     return issues;
+  }
+
+  /**
+   * The copy of each document `where` is checked against: its live copy in `locale`, else in the default
+   * locale; for a document never published, its unpublished changes (yours first, else the newest).
+   */
+  private async whereCopies(ids: string[], locale: string): Promise<Map<string, { type: string, data: DocumentData }>> {
+    const out = new Map<string, { type: string, data: DocumentData }>();
+    for(const chunk of chunks([...new Set(ids)], MAX_PARAMS - 3)) {
+      const rows = await all<{ id: string, type: string, locale: string, data: string | null }>(this.db,
+        `SELECT d.id, d.type, d.locale, COALESCE(d.published,
+            (SELECT b.data FROM vibe_branches b WHERE b.id = d.id AND b.locale = d.locale ORDER BY b.owner = ? DESC, b.updated_at DESC LIMIT 1)) AS data
+          FROM vibe_documents d WHERE d.id IN (${chunk.map(() => "?").join(", ")}) AND d.locale IN (?, ?)`,
+        [this.owner, ...chunk, locale, this.defaultLocale]);
+      for(const row of rows) {
+        if(!row.data || (out.has(row.id) && row.locale !== locale)) continue;
+        out.set(row.id, { type: row.type, data: JSON.parse(row.data) as DocumentData });
+      }
+    }
+    return out;
   }
 
   /** The section IDs of documents in every copy of them: live and anyone's unpublished changes, in any language. */
@@ -1452,6 +1523,116 @@ export class Engine {
   }
 
   /**
+   * Who already has items of an `exclusive` field: for each item, the other document of `type` whose live copy
+   * lists it in `key`, in this locale. Unpublished changes don't count: an item is taken once it's published.
+   */
+  private async exclusiveOwners(type: string, key: string, locale: string, except: string | null, items: string[]): Promise<Map<string, { id: string, title: string }>> {
+    const owners = new Map<string, { id: string, title: string }>();
+    for(const chunk of chunks([...new Set(items)], MAX_PARAMS - 4)) {
+      const rows = await all<{ item: string, id: string, published: string }>(this.db,
+        `SELECT j.value AS item, o.id, o.published FROM vibe_documents o, json_each(o.published, ${jsonPath([key])}) j
+          WHERE o.type = ? AND o.locale = ? AND o.id != ? AND o.published IS NOT NULL AND j.value IN (${chunk.map(() => "?").join(", ")})
+          ORDER BY o.published_at`,
+        [type, locale, except ?? "", ...chunk]);
+      for(const row of rows) {
+        if(!owners.has(row.item)) owners.set(row.item, { id: row.id, title: this.titleOf(type, JSON.parse(row.published) as DocumentData) });
+      }
+    }
+    return owners;
+  }
+
+  /** `exclusive` lists: an item can't be in this document's list while it's in another document's live one. */
+  private async checkExclusive(schema: ObjectSchema, type: string, id: string, locale: string, doc: DocumentData): Promise<Issue[]> {
+    const issues: Issue[] = [];
+    for(const { key } of exclusiveFields(schema)) {
+      const items = doc[key];
+      if(!Array.isArray(items) || !applies(schema.shape[key]!, doc)) continue;
+      const ids = items.filter((item): item is string => typeof item === "string" && item !== "");
+      if(ids.length === 0) continue;
+      const owners = await this.exclusiveOwners(type, key, locale, id, ids);
+      items.forEach((item, i) => {
+        const owner = typeof item === "string" ? owners.get(item) : undefined;
+        if(owner) issues.push({ path: [key, i], message: `Already in “${owner.title}”: it can only be in one. Remove it there first` });
+      });
+    }
+    return issues;
+  }
+
+  /**
+   * Fails the batch it's in if, by then, another document's live copy has an item of this document's live
+   * `exclusive` lists. It runs after the live copy is written, in the same batch, which D1 runs as one
+   * transaction: of two documents published at once with the same item, the second batch sees the first's copy
+   * and rolls back. SQLite only raises errors in triggers, so it fails by inserting NULL into a NOT NULL column.
+   */
+  private exclusiveGuards(schema: ObjectSchema, id: string, locale: string): Array<BatchItem<"sqlite">> {
+    return exclusiveFields(schema).map(({ key }) => {
+      const path = sql.raw(jsonPath([key]));
+      return this.orm.run(sql`INSERT INTO vibe_meta (key, value) SELECT 'exclusive_conflict', NULL WHERE EXISTS (
+        SELECT 1 FROM vibe_documents me, json_each(me.published, ${path}) mine, vibe_documents o, json_each(o.published, ${path}) theirs
+        WHERE me.id = ${id} AND me.locale = ${locale} AND o.type = me.type AND o.locale = me.locale AND o.id != me.id
+          AND o.published IS NOT NULL AND theirs.value = mine.value)`) as unknown as BatchItem<"sqlite">;
+    });
+  }
+
+  /**
+   * Issues that come from other documents and can appear without this one changing: references whose target
+   * no longer matches their `where`, and `exclusive` items another document has since published. Returned with
+   * the document, so editors and agents see them when they open it.
+   */
+  private async relationIssues(schema: ObjectSchema, type: string, id: string, locale: string, doc: DocumentData): Promise<Issue[]> {
+    if(!hasWhere(schema) && exclusiveFields(schema).length === 0) return [];
+    return [...await this.checkWhere(schema, doc, locale), ...await this.checkExclusive(schema, type, id, locale, doc)];
+  }
+
+  /**
+   * What a reference field's picker offers: documents of its target type matching its `where` (as `where` is
+   * checked), newest first or best matches for `search`, each with its title and status, and for an `exclusive`
+   * list the document that already has it (`owner`). `field` is the field's path, like `services` or
+   * `regions.fl.towns`; `id` the document being edited, which never owns its own items.
+   */
+  async referenceChoices(input: { type: string, field: string, id?: string, target?: string, locale?: string, search?: string, limit?: number }) {
+    const schema = getSchema(this.config, input.type);
+    const locale = this.locale(input.locale);
+    const path = input.field.split(".").filter(Boolean);
+    let field = path.length ? schemaAt(schema, path) : undefined;
+    if(field) field = unwrap(field);
+    if(field?.type === "array") field = unwrap((field as ArraySchema).item);
+    if(!field || field.type !== "ref") throw new HttpError(400, `"${input.field}" is not a reference field of "${input.type}"`);
+    const ref = field as RefSchema;
+    const target = ref.to ?? input.target;
+    if(!target) throw new HttpError(400, "Name the content type to choose from: `target`");
+    if(ref.to && input.target && input.target !== ref.to) throw new HttpError(400, `"${input.field}" references ${ref.to} documents`);
+    // Owners are documents of `type`, named by title, so reading them needs that type too.
+    require(this.state, this.scope.session, { action: "read", type: input.type });
+    require(this.state, this.scope.session, { action: "read", type: target });
+    getSchema(this.config, target);
+    const source = this.source(target, locale, true);
+    // `where` reads each document as `checkWhere` does: live, else unpublished changes.
+    const filter = new SqlBuilder("COALESCE(c.published, c.draft)");
+    const where = filter.where(ref.where ? whereQuery(ref.where) : undefined);
+    const search = new SqlBuilder("c.draft");
+    const matching = searchWords(input.search ?? "").length ? search.where({ op: "fulltext", value: input.search! }) : "1";
+    const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
+    const rows = await all<{ id: string }>(this.db,
+      `SELECT c.id FROM ${source.sql} c WHERE ${where} AND ${matching} ORDER BY c.updated_at DESC, c.id LIMIT ?`,
+      [...source.params, ...filter.params, ...search.params, limit]);
+    const ids = rows.map(row => row.id);
+    const docs = ids.length ? await this.find(target, { where: { op: "in", path: ["id"], values: ids }, locale, limit }, true) : [];
+    const key = path[0]!;
+    const exclusive = ref.to !== undefined && path.length <= 2 && exclusiveFields(schema).some(f => f.key === key);
+    const owners = exclusive && ids.length ? await this.exclusiveOwners(input.type, key, locale, input.id ?? null, ids) : new Map<string, { id: string, title: string }>();
+    return {
+      results: ids.flatMap(id => docs.filter(doc => doc.id === id)).map(doc => ({
+        id: doc.id,
+        type: target,
+        title: this.titleOf(target, doc),
+        status: doc.$meta.status,
+        owner: owners.get(doc.id) ?? null
+      }))
+    };
+  }
+
+  /**
    * Merges branches into a new live version: every branch's changes unless `selection` narrows it. Fails
    * with 409 and the `conflicts` while two of them change the same thing, or one changes something
    * live has moved on from, until `resolve` settles it. Published branches keep only what was left out.
@@ -1466,10 +1647,12 @@ export class Engine {
     const ver = await this.appendVersion(id, locale, data, session);
     this.note({ ver, locale, branches: chosen.map(b => b.owner) });
     const now = Math.max(Date.now(), row.updated_at + 1);
+    const guards = this.exclusiveGuards(schema, id, locale);
     await this.batch([
       this.orm.update(documents)
         .set({ published: data, published_ver: ver, published_at: now, updated_at: now, updated_by: session?.sub ?? null })
         .where(and(eq(documents.id, id), eq(documents.locale, locale))),
+      ...guards,
       // Each published branch keeps what was left out, now on top of the new version. One saved since
       // it was read is left as it is; its changes show against the new version.
       ...chosen.map(b => {
@@ -1480,7 +1663,14 @@ export class Engine {
           : this.orm.update(branches).set({ data: JSON.stringify(next), base: data, base_ver: ver }).where(where);
       }),
       this.orm.delete(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale), eq(schedules.action, "publish")))
-    ]);
+    ]).catch(async (error: unknown) => {
+      if(!guards.length) throw error;
+      // Another document took an `exclusive` item since the checks ran: nothing was published, so drop the version.
+      await run(this.db, "DELETE FROM vibe_versions WHERE id = ? AND locale = ? AND ver = ?", [id, locale, ver]);
+      const taken = await this.checkExclusive(schema, type, id, locale, doc);
+      if(taken.length) throw new HttpError(422, "Fix the highlighted fields before publishing", { issues: taken });
+      throw error;
+    });
     this.afterWrite({ type, id, locale, action: "publish", valid: true, doc });
     const redirect = await this.redirectAfterPublish(type, id, locale, live, doc, selection.redirect === true);
     // Publishing goes ahead when it breaks links to a section; whoever published hears which.
@@ -1979,14 +2169,31 @@ export class Engine {
       if(item.action === "publish" && item.ver !== null) {
         // What was live, for working out whether the page's address changes.
         const wasLive = (await this.getRow(item.id, item.locale))?.published ?? null;
-        await this.batch([
+        const schema = this.config.schemas[item.type] ? getSchema(this.config, item.type) : null;
+        const guards = schema ? this.exclusiveGuards(schema, item.id, item.locale) : [];
+        const published = await this.batch([
           this.orm.update(documents).set({
             published: sql`(SELECT ${versions.data} FROM ${versions} WHERE ${versions.id} = ${item.id} AND ${versions.locale} = ${item.locale} AND ${versions.ver} = ${item.ver})`,
             published_ver: item.ver,
             published_at: now
           }).where(and(eq(documents.id, item.id), eq(documents.locale, item.locale))),
+          ...guards,
           this.orm.delete(schedules).where(and(eq(schedules.id, item.id), eq(schedules.locale, item.locale), eq(schedules.action, "publish")))
-        ]);
+        ]).then(() => true, async (error: unknown) => {
+          if(!guards.length || !schema) throw error;
+          // Only a taken item drops the schedule; anything else fails this run and is retried on the next.
+          const version = await first<{ data: string }>(this.db, "SELECT data FROM vibe_versions WHERE id = ? AND locale = ? AND ver = ?", [item.id, item.locale, item.ver]);
+          const taken = version ? await this.checkExclusive(schema, item.type, item.id, item.locale, parseCopy(schema, version.data)) : [];
+          if(!taken.length) throw error;
+          return false;
+        });
+        if(!published) {
+          // Another document published an `exclusive` item this version lists since it was scheduled. The
+          // schedule is dropped rather than retried every minute; the document shows why when opened.
+          await this.batch([this.orm.delete(schedules).where(and(eq(schedules.id, item.id), eq(schedules.locale, item.locale), eq(schedules.action, "publish")))]);
+          await this.recordActivity({ action: "documents.publish", ok: false, error: "An item in an exclusive list is already in another document", targetType: item.type, targetId: item.id, locale: item.locale, summary: { ver: item.ver, scheduled: item.run_at } }, { via: "cron", system: "cron", onBehalfOf: item.created_by });
+          continue;
+        }
         await this.pruneBranches(item.type, item.id, item.locale);
         const row = await this.getRow(item.id, item.locale);
         const redirected = await this.redirectAfterSchedule(item, wasLive, row?.published ?? null);
@@ -2775,6 +2982,9 @@ export class Engine {
     const used = files.filter(file => docs.some(d => JSON.stringify(d).includes(`\\"${file.item_id}\\"`)));
     // Back where it was in an ordered collection, unless another document took that place meanwhile; else last.
     const position = await this.restoredPosition(type, row.item_id, docs.find(d => d.position)?.position ?? null);
+    // Its live copies come back live, so an `exclusive` item another document published meanwhile stops it.
+    const schema = getSchema(this.config, type);
+    const guards = docs.flatMap(d => (d.published ? this.exclusiveGuards(schema, d.id, d.locale) : []));
     await this.batch([
       ...docs.map(d => this.orm.insert(documents).values({
         id: d.id,
@@ -2790,13 +3000,24 @@ export class Engine {
         position
       })),
       ...docs.flatMap(d => trashedBranches(d).map(b => this.orm.insert(branches).values(b).onConflictDoNothing())),
+      ...guards,
       this.orm.delete(trash).where(eq(trash.id, id))
-    ]);
+    ]).catch(async (error: unknown) => {
+      if(!guards.length) throw error;
+      for(const d of docs) {
+        if(!d.published) continue;
+        const taken = await this.checkExclusive(schema, type, d.id, d.locale, parseCopy(schema, d.published));
+        if(taken.length) {
+          const owner = /“.*”/.exec(taken[0]!.message)?.[0] ?? "another document";
+          throw new HttpError(409, `It can't come back live: an item of its list is already in ${owner}, and can only be in one. Remove it there first, then restore`, { issues: taken });
+        }
+      }
+      throw error;
+    });
     // The page is back: a redirect made when it was trashed would hide it.
     if(!row.locale) await this.state.redirects.removeAutomatic(row.item_id, { source: "trash" }).catch(() => {});
     // Coming back is arriving at its addresses again, so rules made there meanwhile are paused.
     if(this.isPages(type)) {
-      const schema = getSchema(this.config, type);
       for(const d of docs) {
         const url = d.published ? this.documentUrl(type, parseCopy(schema, d.published), row.item_id, d.locale) : null;
         if(url) await this.pauseRedirectAt(row.item_id, url).catch(() => {});

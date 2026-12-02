@@ -41,7 +41,7 @@ const documentsSearch = base({
 
 const documentsGet = base({
   summary: "Get a document",
-  description: "A document in one language: `draft` is your working copy (your unpublished changes, else live), `published` the live copy, `pending` who else has unpublished changes, plus status, other languages and schedules. Pass `updatedAt` back as `baseUpdatedAt` and `baseVer` as `baseVer` when updating.",
+  description: "A document in one language: `draft` is your working copy (your unpublished changes, else live), `published` the live copy, `pending` who else has unpublished changes, plus status, other languages and schedules. `issues` lists problems other documents caused since: a reference whose document no longer matches the field's `where`, an item of an `exclusive` list another document has published. Pass `updatedAt` back as `baseUpdatedAt` and `baseVer` as `baseVer` when updating.",
   readOnly: true
 })
   .input(z.object({
@@ -167,6 +167,22 @@ const documentsUnpublish = base({
   }))
   .handler(({ context: { engine }, input }) => engine.unpublish(input.type, input.id, input.locale));
 
+const documentsChoices = base({
+  summary: "List documents a reference field accepts",
+  description: "The documents a reference field (`field`, its path like `services` or `regions.fl.towns`) can point at: those of its type that match its `where`, newest first or best matches for `search`. For a list with `exclusive`, `owner` is the document whose list already has it (adding it elsewhere is an issue). Pass the document being edited as `id`.",
+  readOnly: true
+})
+  .input(z.object({
+    type: type.describe("The content type that has the field"),
+    field: z.string().min(1).max(200).describe("The reference field's path, like services or regions.fl.towns"),
+    id: z.string().optional().describe("The document being edited"),
+    target: z.string().optional().describe("For a reference without a type (`v.ref()`), the content type to choose from"),
+    locale,
+    search: z.string().max(200).optional(),
+    limit: z.number().int().min(1).max(100).optional()
+  }))
+  .handler(({ context: { engine }, input }) => engine.referenceChoices(input));
+
 const documentsReferences = base({
   summary: "List references to a document",
   description: "Documents that point at this one. Check before deleting.",
@@ -273,6 +289,7 @@ const documentsPurgeUnknown = base({
 export const documents = router({
   list: documentsList,
   search: documentsSearch,
+  choices: documentsChoices,
   get: documentsGet,
   create: documentsCreate,
   update: documentsUpdate,

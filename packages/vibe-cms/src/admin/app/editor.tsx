@@ -135,7 +135,8 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
     loadedKey.current = key;
     setValue(baseline);
     setServerIssues(doc.data?.issues ?? []);
-    setShowIssues(false);
+    // Problems other documents caused (a reference that no longer fits its `where`, an `exclusive` item taken) show on opening.
+    setShowIssues(Boolean(doc.data?.issues?.length));
   }, [type, id, locale, baseline]);
 
   const isNewTranslation = Boolean(doc.data && !doc.data.exists);
