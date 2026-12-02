@@ -6,6 +6,7 @@ import { createDb } from "../db/client.ts";
 import { documents as documentsTable, meta } from "../db/schema.ts";
 import { all, first, getMeta, newId, run, searchRebuild, sha256 } from "./db.ts";
 import type { Engine } from "./engine.ts";
+import { resetStatements } from "./link-index.ts";
 import type { D1, D1Statement, R2 } from "./platform.ts";
 
 /**
@@ -30,7 +31,7 @@ interface TableSpec {
   where?: string
 }
 
-/** What a backup holds. Sessions, codes, the session secret, the site ID and the search index stay with the site. */
+/** What a backup holds. Sessions, codes, the session secret, the site ID and the derived indexes (search, links, variable uses) stay with the site. */
 export const BACKUP_TABLES = {
   documents: {
     table: "vibe_documents",
@@ -445,8 +446,11 @@ export async function restoreCommit(engine: Engine, input: { restoreId: string, 
     // The favicon is detected again for the restored settings.
     prepared(db, createDb(db).delete(meta).where(inArray(meta.key, ["site_detected", RESTORE_KEY]))),
     ...searchRebuild(engine.config).map(sql => db.prepare(sql)),
+    // The link index is derived, so it isn't in backups: every restored copy is marked, and rebuilt from them.
+    ...resetStatements.map(sql => db.prepare(sql)),
     ...dropStatements(db)
   ]);
+  engine.linkIndex.drain(engine.scope.ctx);
   const tables = Object.fromEntries(BACKUP_TABLE_NAMES.map(name => [name, staged[name] - skipped.rows[name]])) as Record<BackupTable, number>;
   return { restored: true as const, tables, skipped: skipped.rows };
 }

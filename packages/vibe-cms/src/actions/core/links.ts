@@ -27,10 +27,16 @@ const linksDescribe = base({
 
 const linksIncoming = base({
   summary: "List links to a document",
-  description: "Links in other documents that point at this one, in live copies and anyone's unpublished changes: each with the document it's in (`from`), the field (`path` and its `field` label), the section it jumps to (`anchor`) and whether the live copy has it. Check it before renaming or removing a section (a block's Section ID): links to an ID the page no longer has go to the top of the page, and publishing answers with `warnings` naming them.",
+  description: "Links in other documents that point at this one, link fields and rich text links, in live copies and anyone's unpublished changes, read in one language (documents in it, and default-language ones not translated into it): each with the document it's in (`from`), the field (`path` and its `field` label), the section it jumps to (`anchor`) and whether the live copy has it. `more` is true when there were more than `limit`. Check it before renaming or removing a section (a block's Section ID): links to an ID the page no longer has go to the top of the page, and publishing answers with `warnings` naming them.",
   readOnly: true
 })
-  .input(z.object({ type: z.string().describe("Content type"), id: z.string().describe("Document ID"), locale }))
+  .input(z.object({
+    type: z.string().describe("Content type"),
+    id: z.string().describe("Document ID"),
+    locale,
+    anchored: z.boolean().optional().describe("Only links to a section of it"),
+    limit: z.number().int().min(1).max(1000).optional().describe("At most this many links; 500 when omitted")
+  }))
   .handler(({ context: { engine }, input }) => engine.incomingLinks(input));
 
 const linksMatch = base({

@@ -248,6 +248,8 @@ export function createHandler<C extends AnyConfig, E = any>(config: C, options: 
     const assets = bindings.assets ?? (env as { ASSETS?: Fetcher } | undefined)?.ASSETS;
     const s = await state(env);
     await s.roles.refresh();
+    // Builds the link index after the response when this isolate's first request finds it behind.
+    new Engine(s, { origin: "", session: null, trusted: true }).linkIndex.warm(ctx);
     return Promise.resolve(router.fetch(request, { state: s, dev, assets, ctx }));
   }
 
@@ -258,6 +260,7 @@ export function createHandler<C extends AnyConfig, E = any>(config: C, options: 
       engine.runSchedules(event.scheduledTime),
       engine.purgeExpiredTrash(event.scheduledTime),
       engine.pruneActivity(event.scheduledTime),
+      engine.linkIndex.ensure().then(() => engine.linkIndex.refresh(100)),
       s.imageHealth?.refresh() ?? Promise.resolve()
     ];
     for(const plugin of s.plugins.plugins) {

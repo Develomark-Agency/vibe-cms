@@ -46,7 +46,7 @@ export function useSectionLinks(type: string, id: string | null, schema: ObjectS
   const incoming = useQuery({
     queryKey: ["links-incoming", type, id, locale],
     enabled: sectioned && id !== null,
-    queryFn: () => cms.actions.links.incoming({ type, id: id!, locale }),
+    queryFn: () => cms.actions.links.incoming({ type, id: id!, locale, anchored: true }),
     retry: false
   });
   return useMemo(() => {

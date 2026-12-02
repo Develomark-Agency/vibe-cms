@@ -2,7 +2,7 @@
 
 How to take snapshots of a site's content and media, keep them outside the site, and restore them onto the same site or another one. Each step is small and retried, and a restore changes nothing until it finishes.
 
-A snapshot, in the panel or in a `.vibe` file, holds everything editors can change: documents (published copies, everyone's unpublished changes, every translation), version history, schedules, the media library and its files, folders, the trash, and the site's name, accent and icon. Code isn't in it, since it lives in your repository. Neither are sessions, the session secret, the site's ID or the search index: a site restored from a snapshot keeps its own identity and sign-in, and rebuilds its search index.
+A snapshot, in the panel or in a `.vibe` file, holds everything editors can change: documents (published copies, everyone's unpublished changes, every translation), version history, schedules, the media library and its files, folders, the trash, and the site's name, accent and icon. Code isn't in it, since it lives in your repository. Neither are sessions, the session secret, the site's ID or the indexes worked out from content (search, and which documents link where): a site restored from a snapshot keeps its own identity and sign-in, and rebuilds its indexes.
 
 ## From the panel
 
@@ -43,7 +43,7 @@ Inside, `manifest.json` comes first, then `complete.json`, `tables/*.jsonl` (one
 
 1. **Check** (`backups.check`): a snapshot that has documents of a content type the site doesn't define can't be restored, because those documents would be unreadable. Deploy the code that defines the type first. Schema changes since the snapshot and missing languages are warnings: documents restore as they were saved, and any that no longer fit show their issues in the editor (`vibe-cms docs schema-changes`).
 2. **Stage** (`backups.restoreBegin`, `backups.restoreRows`, `backups.restoreFile`): rows go into staging tables, not the live ones. Files go straight into the bucket, and a file that's already there with the same size and etag isn't sent again. Files over 90 MB go up in 50 MB parts, so no single request body is too large.
-3. **Commit** (`backups.restoreCommit`): this checks that every table has the snapshot's row count and that every file arrived. Then it replaces the live tables in one D1 batch, which is a transaction, and rebuilds the search index. If anything is missing, it refuses and the site stays as it was.
+3. **Commit** (`backups.restoreCommit`): this checks that every table has the snapshot's row count and that every file arrived. Then it replaces the live tables in one D1 batch, which is a transaction, and rebuilds the search index. The link index is rebuilt in the background over the next requests; until it's done, checks for links and references read the documents instead. If anything is missing, it refuses and the site stays as it was.
 
 A failure at any point before the commit leaves the live site untouched. Run the same restore again and it picks up the unfinished restore (`resumed`): rows are sent again (sending them twice changes nothing), and files already uploaded are skipped. Only one restore runs at a time. `backups.restoreStatus` shows the one in progress, `backups.restoreCancel` abandons it, and `force` replaces one that was left behind.
 

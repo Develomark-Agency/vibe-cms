@@ -5,6 +5,7 @@ import type { AnySchema, ArraySchema, ObjectSchema, OptionalSchema, UnionSchema 
 import type { D1 } from "./platform.ts";
 import { jsonPath } from "./sql.ts";
 import { titleField } from "../title.ts";
+import { linkTriggers } from "./link-index.ts";
 
 export type { AssetRow, DocumentRow, ScheduleRow, TrashRow, VersionRow } from "../db/schema.ts";
 
@@ -39,17 +40,17 @@ END`
 }));
 
 /**
- * The statements that bring the variable triggers up to date: none when every one is installed as
- * written here, which is the usual case, so a boot only reads. Otherwise all of them again, so a
- * change here lands and a database that lost one gets it back.
+ * The statements that bring a set of triggers (all named `prefix…`) up to date: none when every one is
+ * installed as written here, which is the usual case, so a boot only reads. Otherwise all of them again,
+ * so a change here lands and a database that lost one gets it back.
  */
-async function variableTriggerStatements(db: D1): Promise<string[]> {
-  const installed = await all<{ name: string, sql: string }>(db, "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'vibe_variable_stale_%'");
+async function triggerStatements(db: D1, prefix: string, triggers: Array<{ name: string, sql: string }>): Promise<string[]> {
+  const installed = await all<{ name: string, sql: string }>(db, `SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND substr(name, 1, ${prefix.length}) = '${prefix}'`);
   const current = new Map(installed.map(row => [row.name, row.sql]));
-  if(installed.length === variableTriggers.length && variableTriggers.every(trigger => current.get(trigger.name) === trigger.sql)) return [];
+  if(installed.length === triggers.length && triggers.every(trigger => current.get(trigger.name) === trigger.sql)) return [];
   return [
     ...installed.map(row => `DROP TRIGGER IF EXISTS "${row.name}"`),
-    ...variableTriggers.map(trigger => trigger.sql)
+    ...triggers.map(trigger => trigger.sql)
   ];
 }
 
@@ -158,7 +159,12 @@ export async function migrate(db: D1, config: AnyConfig): Promise<void> {
   const stale = await all<{ name: string }>(db, "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'vibe_idx_%' AND sql LIKE '%json_extract(draft,%'");
   if(stale.length) await db.batch(stale.map(row => db.prepare(`DROP INDEX IF EXISTS "${row.name}"`)));
   await runMigrations(db, migrations, "vibe_migrations");
-  await db.batch([searchTable, ...await variableTriggerStatements(db), ...indexStatements(config)].map(sql => db.prepare(sql)));
+  await db.batch([
+    searchTable,
+    ...await triggerStatements(db, "vibe_variable_stale_", variableTriggers),
+    ...await triggerStatements(db, "vibe_link_stale_", linkTriggers),
+    ...indexStatements(config)
+  ].map(sql => db.prepare(sql)));
   // The search triggers change when a title field does; reinstall them and reindex, once per change.
   const triggers = searchTriggers(config);
   const version = await sha256(triggers.join("\n"));

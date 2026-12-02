@@ -169,6 +169,47 @@ export const variableStale = sqliteTable("vibe_variable_stale", {
   seq: integer().notNull()
 }, t => [primaryKey({ columns: [t.id, t.locale] })]);
 
+/**
+ * What every stored copy of a document points at: one row per reference, link field, rich text link and
+ * asset in a document's live copy (`copy` = `live`) or someone's branch (`branch:<owner>`), as
+ * `findReferences` reads it with the current schema. Answers "what points at this?" (deleting, renaming a
+ * section, a file's uses) without reading every document. Derived data: kept current in the same batch as
+ * each write, rebuilt from `vibe_link_stale` when that can't happen (backfill, restores, schema changes),
+ * and never backed up. See `src/handler/link-index.ts`.
+ */
+export const links = sqliteTable("vibe_links", {
+  from_id: text().notNull(),
+  from_locale: text().notNull(),
+  copy: text().notNull(),
+  from_type: text().notNull(),
+  /** JSON array of keys and indexes to the field: the ref, the link field, the rich text link node, the asset field. */
+  path: text().notNull(),
+  kind: text().$type<"ref" | "link" | "richtext" | "asset">().notNull(),
+  /** The target's content type: a link's, a ref's `to` or its value's `type`; null for assets. */
+  to_type: text(),
+  /** A document ID, or an asset ID. */
+  to_id: text().notNull(),
+  /** The section a link or rich text link jumps to. */
+  anchor: text()
+}, t => [
+  index("vibe_links_to").on(t.to_id, t.kind, t.from_locale),
+  index("vibe_links_from").on(t.from_id, t.from_locale, t.copy)
+]);
+
+/**
+ * Copies whose `vibe_links` rows may be out of date. Triggers mark a copy on every write to it; the write's
+ * own batch clears the mark once it has written the copy's rows. What's left (a backfill, a restore, a schema
+ * change, a write path that doesn't maintain the index) is refreshed in rounds, and lookups don't trust the
+ * index while any is. `seq` changes with each write, so a refresh that read a copy before a later write
+ * doesn't clear the later write's mark.
+ */
+export const linkStale = sqliteTable("vibe_link_stale", {
+  id: text().notNull(),
+  locale: text().notNull(),
+  copy: text().notNull(),
+  seq: integer().notNull()
+}, t => [primaryKey({ columns: [t.id, t.locale, t.copy] })]);
+
 /** Deleting moves rows here. Versions and R2 objects stay where they are until the item is purged. */
 export const trash = sqliteTable("vibe_trash", {
   id: text().primaryKey(),
@@ -293,3 +334,4 @@ export type AssetRow = typeof assets.$inferSelect;
 export type TrashRow = typeof trash.$inferSelect;
 export type ActivityRow = typeof activity.$inferSelect;
 export type RedirectRow = typeof redirects.$inferSelect;
+export type LinkRow = typeof links.$inferSelect;
