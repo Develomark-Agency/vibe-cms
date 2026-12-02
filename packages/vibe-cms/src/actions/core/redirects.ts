@@ -13,7 +13,7 @@ const rule = { from, to, status, keepQuery, locale };
 
 const redirectsList = base({
   summary: "List redirects",
-  description: "The site's redirects, newest first: where each goes, its status, how often it has been used and where it came from (`manual`, or `slug-change` / `trash` for ones made when a page's address changed or it was deleted, with the `documentId`). `search` matches the from and to paths. `hasUrls` says whether any content type has pages the CMS can find the address of.",
+  description: "The site's redirects, newest first: where each goes, its status, how often it has been used and where it came from (`manual`, or `slug-change` / `trash` for ones made when a page's address changed or it was deleted, with the `documentId`). `search` matches the from and to paths. `pausedBy` is the page published at `from` that pauses a rule (see `redirects.resume`). `hasUrls` says whether any content type has pages the CMS can find the address of.",
   readOnly: true
 })
   .input(z.object({
@@ -49,6 +49,14 @@ const redirectsDelete = base({
   .input(z.object({ id }))
   .handler(({ context: { engine }, input }) => engine.deleteRedirect(input.id));
 
+const redirectsResume = base({
+  summary: "Turn a paused redirect back on",
+  description: "A redirect is paused (`pausedBy` in `redirects.list`) while a page published after it lives at its `from`. Turning it back on makes it send visitors away again, ahead of that page. It stays on when the page is published again in place.",
+  idempotent: true
+})
+  .input(z.object({ id }))
+  .handler(({ context: { engine }, input }) => engine.resumeRedirect(input.id));
+
 const redirectsImport = base({
   summary: "Import redirects",
   description: "Adds many redirects at once, up to 5000, such as when moving a site onto this one. Rows that can't be added (a path that already has a redirect, a loop, a bad path) are skipped and returned in `skipped` with the reason; the rest are added."
@@ -69,6 +77,7 @@ export const redirects = router({
   create: redirectsCreate,
   update: redirectsUpdate,
   delete: redirectsDelete,
+  resume: redirectsResume,
   import: redirectsImport,
   suggest: redirectsSuggest
 });

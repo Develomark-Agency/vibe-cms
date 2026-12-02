@@ -39,6 +39,8 @@ collections: {
 
 Without one of these, nothing is suggested for that content type.
 
+A page (in the pages collection) published at an address an exact redirect starts at pauses that redirect, which would otherwise send the page's visitors away. Nothing is deleted: when the page leaves (it moves, is unpublished or deleted) the redirect works again, and restoring the page from the trash pauses it again. Whatever was set last wins: a redirect made after the page was published there stays in effect, even when the page is published again in place. The Redirects page shows paused redirects, and someone who manages redirects can turn one back on. `redirects.list` returns the pausing page as `pausedBy`. The editor's Path field warns before you publish over a redirect. Other collections' documents leave redirects as they are.
+
 From code, `documents.publish` and `documents.schedule` take `redirect: true`, `documents.delete` takes `redirectTo` to add the redirect in the same call, and `redirects.create` takes `deletedDocument` to tie a redirect to a page that was just deleted. `redirects.suggest` says what publishing would offer and where a page lives now. `redirects.suggest` says what publishing would offer.
 
 ## How they're served

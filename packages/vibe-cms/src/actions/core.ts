@@ -4,6 +4,7 @@ import { assets } from "./core/assets.ts";
 import { backups } from "./core/backups.ts";
 import { documents } from "./core/documents.ts";
 import { folders } from "./core/folders.ts";
+import { pages } from "./core/pages.ts";
 import { schema } from "./core/schema.ts";
 import { site } from "./core/site.ts";
 import { redirects } from "./core/redirects.ts";
@@ -14,6 +15,7 @@ import { variables } from "./core/variables.ts";
 export const coreActions = router({
   schema,
   documents,
+  pages,
   assets,
   folders,
   trash,

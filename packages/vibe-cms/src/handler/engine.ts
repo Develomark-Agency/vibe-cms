@@ -32,7 +32,9 @@ import { serveTransformed, type ImageHealth } from "./images.ts";
 import { hasMetadataSupport, stripMetadata } from "../media/metadata.ts";
 import type { HookArgs, PluginHost } from "./plugins.ts";
 import { ftsQuery, jsonPath, searchWords, SqlBuilder } from "./sql.ts";
-import { covers, documentUrl, type RedirectSource, type RuleInput } from "../redirects.ts";
+import { covers, documentUrl, isDynamic, type RedirectSource, type RuleInput } from "../redirects.ts";
+import { titleField } from "../title.ts";
+import { ownedByTemplate, ownerOf, type OwnedPath, type PagePath, type PagePaths } from "../page-paths.ts";
 import { toRedirect, type RedirectFilter, type RedirectStore } from "./redirects.ts";
 import type { NoindexPages } from "./noindex.ts";
 import {
@@ -1086,7 +1088,8 @@ export class Engine {
       ...result.issues,
       ...after.check(result.value),
       ...await this.checkReferences(schema, result.value),
-      ...await this.checkUnique(schema, type, id, locale, result.value)
+      ...await this.checkUnique(schema, type, id, locale, result.value),
+      ...this.checkPagePath(type, result.value)
     ];
     return { doc: result.value, issues };
   }
@@ -1362,6 +1365,7 @@ export class Engine {
       this.orm.delete(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale), eq(schedules.action, "unpublish")))
     ]);
     this.afterWrite({ type, id, locale, action: "unpublish", valid: false, doc: null });
+    if(this.isPages(type)) await this.resumePausedRedirects(id);
     return this.getDocument(type, id, locale);
   }
 
@@ -1391,6 +1395,7 @@ export class Engine {
         this.orm.delete(schedules).where(and(eq(schedules.id, id), eq(schedules.locale, locale)))
       ]);
       this.afterWrite({ type, id, locale, action: "delete", valid: false, doc: null });
+      if(this.isPages(type)) await this.resumePausedRedirects(id);
       return { deleted: true, trash: trash.id };
     }
     if(!options.force) {
@@ -1410,6 +1415,7 @@ export class Engine {
       this.orm.delete(schedules).where(eq(schedules.id, id))
     ]);
     this.afterWrite({ type, id, locale: "*", action: "delete", valid: false, doc: null });
+    if(this.isPages(type)) await this.resumePausedRedirects(id);
     const redirected = options.redirectTo ? await this.redirectAfterTrash(type, id, rows, options.redirectTo) : undefined;
     return { deleted: true, trash: trash.id, ...(redirected ? { redirects: redirected } : {}) };
   }
@@ -1610,6 +1616,7 @@ export class Engine {
           this.orm.delete(schedules).where(and(eq(schedules.id, item.id), eq(schedules.locale, item.locale), eq(schedules.action, "unpublish")))
         ]);
         this.afterWrite({ type: item.type, id: item.id, locale: item.locale, action: "unpublish", valid: false, doc: null });
+        if(this.isPages(item.type)) await this.resumePausedRedirects(item.id);
         await this.recordActivity({ action: "documents.unpublish", ok: true, targetType: item.type, targetId: item.id, locale: item.locale, summary: { scheduled: item.run_at } }, { via: "cron", system: "cron", onBehalfOf: item.created_by });
       }
     }
@@ -2398,6 +2405,14 @@ export class Engine {
     ]);
     // The page is back: a redirect made when it was trashed would hide it.
     if(!row.locale) await this.state.redirects.removeAutomatic(row.item_id, { source: "trash" }).catch(() => {});
+    // Coming back is arriving at its addresses again, so rules made there meanwhile are paused.
+    if(this.isPages(type)) {
+      const schema = getSchema(this.config, type);
+      for(const d of docs) {
+        const url = d.published ? this.documentUrl(type, parseCopy(schema, d.published), row.item_id, d.locale) : null;
+        if(url) await this.pauseRedirectAt(row.item_id, url).catch(() => {});
+      }
+    }
     for(const file of used) {
       if(this.canTrash(file)) await this.restoreTrash(file.id).catch(() => {});
     }
@@ -2642,6 +2657,66 @@ export class Engine {
     return require(this.state, this.scope.session, { action, scope: "redirects" });
   }
 
+  /**
+   * Where the site's pages live in one language, for suggesting and checking page paths: each page's
+   * live path and the paths anyone's unpublished changes would move it to (as `checkUnique` counts them),
+   * the addresses other collections' pages use, and the paths exact redirects start at.
+   */
+  async pagePaths(localeInput?: string): Promise<PagePaths> {
+    const type = pagesType(this.config);
+    if(!type) return { pages: [], owned: [], redirects: [], patterns: [] };
+    require(this.state, this.scope.session, { action: "read", type });
+    const locale = this.locale(localeInput);
+    const title = titleField(this.config, type);
+    // One entry per page and path; where it lives now wins over a draft that keeps it there.
+    const pages = new Map<string, PagePath>();
+    function add(id: string, raw: string | null, live: boolean) {
+      let doc: Record<string, unknown> | null = null;
+      try {
+        doc = raw ? JSON.parse(raw) : null;
+      } catch {}
+      const path = doc?.path;
+      if(typeof path !== "string" || !path.startsWith("/")) return;
+      const key = `${id} ${path}`;
+      if(pages.get(key)?.live) return;
+      const name = title && typeof doc![title] === "string" && doc![title] ? doc![title] as string : null;
+      pages.set(key, { id, path, title: name, live });
+    }
+    const rows = await this.orm.select({ id: documents.id, published: documents.published }).from(documents)
+      .where(and(eq(documents.type, type), eq(documents.locale, locale))).limit(5000);
+    for(const row of rows) add(row.id, row.published, true);
+    const drafts = await this.orm.select({ id: branches.id, data: branches.data }).from(branches)
+      .innerJoin(documents, and(eq(documents.id, branches.id), eq(documents.locale, branches.locale)))
+      .where(and(eq(documents.type, type), eq(branches.locale, locale))).limit(5000);
+    for(const draft of drafts) add(draft.id, draft.data, false);
+    const owned = this.ownedPaths(type);
+    const rules = (await this.state.redirects.all()).filter(rule => !rule.paused_by);
+    const redirects = rules.filter(rule => !isDynamic(rule.from)).map(rule => rule.from);
+    // Rules that also ask for query parameters only catch some visits, so they don't hide a page.
+    const patterns = rules.filter(rule => isDynamic(rule.from) && !rule.from.includes("?")).map(rule => ({ from: rule.from, to: rule.to }));
+    return { pages: [...pages.values()], owned, redirects, patterns };
+  }
+
+  /** The addresses other collections' `url` or `preview` templates claim, which the pages collection's pages can't take. */
+  private ownedPaths(pages: string): OwnedPath[] {
+    const owned: OwnedPath[] = [];
+    for(const [other, settings] of Object.entries(this.config.collections ?? {})) {
+      if(other === pages) continue;
+      const template = typeof settings?.url === "string" ? settings.url : settings?.preview?.startsWith("/") ? settings.preview : null;
+      const claim = template ? ownedByTemplate(template) : null;
+      if(claim) owned.push({ ...claim, type: other });
+    }
+    return owned;
+  }
+
+  /** A page can't live at an address another collection's pages use. */
+  private checkPagePath(type: string, doc: DocumentData): Issue[] {
+    if(!this.isPages(type) || typeof doc.path !== "string") return [];
+    const owner = ownerOf(doc.path, this.ownedPaths(type));
+    if(!owner) return [];
+    return [{ path: ["path"], message: owner.exact ? `${owner.prefix} is taken by ${owner.type} documents` : `Addresses under ${owner.prefix} are taken by ${owner.type} documents` }];
+  }
+
   /** Whether documents of a type have a page whose address the CMS can work out. */
   hasUrl(type: string): boolean {
     const settings = this.config.collections?.[type];
@@ -2723,6 +2798,16 @@ export class Engine {
     return { redirect: toRedirect(row), repointed: repointed.length, warnings: row.from === current.from ? [] : await this.shadowedPages(row.from) };
   }
 
+  /** Turns a paused redirect back on: it sends visitors away again, ahead of the page published where it starts. */
+  async resumeRedirect(id: string) {
+    this.requireRedirects("write");
+    const row = await this.state.redirects.get(id);
+    if(!row) throw new HttpError(404, "Redirect not found");
+    if(row.paused_by) await this.state.redirects.resume([id]);
+    this.note({ id, label: `${row.from} → ${row.to}` });
+    return { redirect: toRedirect({ ...row, paused_by: null }) };
+  }
+
   async deleteRedirect(id: string) {
     this.requireRedirects("write");
     const row = await this.state.redirects.remove(id);
@@ -2795,6 +2880,11 @@ export class Engine {
     if(!this.hasUrl(type)) return undefined;
     const from = this.documentUrl(type, before, id, locale);
     const to = this.documentUrl(type, after, id, locale);
+    if(to !== from && this.isPages(type)) {
+      // Arriving at an address a redirect starts at pauses it; leaving one gives back the rules it paused.
+      if(to) await this.pauseRedirectAt(id, to);
+      if(from) await this.resumePausedRedirects(id);
+    }
     if(!from || !to || from === to) return undefined;
     try {
       // A page that moved back to an address it had no longer needs the redirect that left it.
@@ -2805,7 +2895,8 @@ export class Engine {
         return { from, to, created: false, reason: "You can't manage redirects" };
       }
       const taken = await this.state.redirects.byFrom(from);
-      if(taken && taken.source === "manual") return { from, to, created: false, reason: `There's already a redirect from ${from}` };
+      // A rule that was there before the page (just back in effect, as the page left) keeps the address.
+      if(taken && (taken.source === "manual" || taken.document_id !== id)) return { from, to, created: false, reason: `There's already a redirect from ${from}` };
       await this.state.redirects.save({ from, to }, { source: "slug-change", documentId: id, documentType: type, locale, by, replace: true });
       this.note({ redirect: `${from} → ${to}` });
       return { from, to, created: true };
@@ -2813,6 +2904,39 @@ export class Engine {
       if(!(error instanceof HttpError)) throw error;
       return { from, to, created: false, reason: error.message };
     }
+  }
+
+  /**
+   * A page arriving at `url` pauses the exact rule starting there, which would otherwise send its visitors
+   * away before the page is looked up. Nothing is deleted: the rule works again once the page leaves, and
+   * a rule made after the page was published there stays in effect (whatever was set last wins).
+   */
+  private async pauseRedirectAt(id: string, url: string) {
+    const rule = await this.state.redirects.byFrom(url);
+    if(!rule || rule.paused_by || rule.document_id === id) return;
+    await this.state.redirects.pause(rule.id, id);
+    this.note({ redirectPaused: `${rule.from} → ${rule.to}` });
+  }
+
+  /** Puts back in effect the rules a page paused at addresses where it no longer lives, in any language. */
+  private async resumePausedRedirects(id: string) {
+    const paused = await this.state.redirects.pausedBy(id);
+    if(!paused.length) return;
+    const type = pagesType(this.config);
+    const live = new Set<string>();
+    if(type) {
+      const schema = getSchema(this.config, type);
+      const rows = await this.orm.select({ locale: documents.locale, published: documents.published }).from(documents)
+        .where(and(eq(documents.id, id), eq(documents.type, type), isNotNull(documents.published)));
+      for(const row of rows) {
+        const url = this.documentUrl(type, parseCopy(schema, row.published), id, row.locale);
+        if(url) live.add(url);
+      }
+    }
+    const resumed = paused.filter(rule => !live.has(rule.from));
+    if(!resumed.length) return;
+    await this.state.redirects.resume(resumed.map(rule => rule.id));
+    this.note({ redirectResumed: resumed.map(rule => `${rule.from} → ${rule.to}`).join(", ") });
   }
 
   /** After trashing a page: sends each language's live URL to `target`. */

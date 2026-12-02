@@ -108,7 +108,7 @@
     },
     "packages/vibe-cms": {
       "name": "vibe-cms",
-      "version": "0.2.5",
+      "version": "0.8.2",
       "bin": {
         "vibe-cms": "./src/cli/index.ts",
       },

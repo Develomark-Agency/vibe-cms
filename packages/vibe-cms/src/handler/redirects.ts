@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { HttpError } from "../config.ts";
 import { createDb } from "../db/client.ts";
@@ -28,7 +28,9 @@ export interface Redirect {
   createdBy: string | null,
   createdAt: string,
   hits: number,
-  lastHitAt: string | null
+  lastHitAt: string | null,
+  /** The page published at `from` that pauses this rule, or null when it's in effect. */
+  pausedBy: string | null
 }
 
 export function toRedirect(row: RedirectRow): Redirect {
@@ -45,7 +47,8 @@ export function toRedirect(row: RedirectRow): Redirect {
     createdBy: row.created_by,
     createdAt: new Date(row.created_at).toISOString(),
     hits: row.hits,
-    lastHitAt: row.last_hit_at === null ? null : new Date(row.last_hit_at).toISOString()
+    lastHitAt: row.last_hit_at === null ? null : new Date(row.last_hit_at).toISOString(),
+    pausedBy: row.paused_by ?? null
   };
 }
 
@@ -108,7 +111,9 @@ export class RedirectStore {
       this.checkedAt = now;
       return this.index;
     }
-    const rows = await this.orm.select({ id: redirects.id, from: redirects.from, to: redirects.to, status: redirects.status, keep_query: redirects.keep_query }).from(redirects);
+    // Paused rules sit behind a page published where they start: visitors get the page.
+    const rows = await this.orm.select({ id: redirects.id, from: redirects.from, to: redirects.to, status: redirects.status, keep_query: redirects.keep_query })
+      .from(redirects).where(isNull(redirects.paused_by));
     this.index = new RedirectIndex(rows.map(matchRule));
     this.version = version;
     this.checkedAt = now;
@@ -175,6 +180,24 @@ export class RedirectStore {
 
   async all(): Promise<RedirectRow[]> {
     return this.orm.select().from(redirects);
+  }
+
+  /** Rules a page pauses. */
+  async pausedBy(documentId: string): Promise<RedirectRow[]> {
+    return this.orm.select().from(redirects).where(eq(redirects.paused_by, documentId));
+  }
+
+  /** Pauses a rule behind the page now published where it starts. Undone by `resume`. */
+  async pause(id: string, documentId: string): Promise<void> {
+    await this.batch([this.orm.update(redirects).set({ paused_by: documentId }).where(eq(redirects.id, id)), this.bump()]);
+    this.invalidate();
+  }
+
+  /** Puts paused rules back in effect. */
+  async resume(ids: string[]): Promise<void> {
+    if(!ids.length) return;
+    await this.batch([this.orm.update(redirects).set({ paused_by: null }).where(inArray(redirects.id, ids)), this.bump()]);
+    this.invalidate();
   }
 
   private bump() {

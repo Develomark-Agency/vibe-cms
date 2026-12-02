@@ -365,3 +365,102 @@ describe("permission", () => {
     expect(beyondReach({ manageRedirects: true }, [roles.redirector as never], { types: [], locales: [] })).toEqual([]);
   });
 });
+
+describe("page paths", () => {
+  async function page(title: string, path: string, publish = true) {
+    return (await t.api("/api/documents/page", { method: "POST", json: { data: { title, path, blocks: [] }, publish } })).body.id as string;
+  }
+
+  test("lists live pages, paths only drafts use, other collections' addresses and redirect sources", async () => {
+    const about = await page("About", "/about");
+    await page("Draft", "/draft", false);
+    const current = (await t.api(`/api/documents/page/${about}`)).body;
+    await t.api(`/api/documents/page/${about}`, { method: "PUT", json: { data: { ...current.draft, path: "/team" }, baseUpdatedAt: current.updatedAt } });
+    await add("/gone", "/about");
+    await add("/old/*", "/new/*");
+    const { status, body } = await t.api("/api/actions/pages.paths", { method: "POST", json: {} });
+    expect(status).toBe(200);
+    expect(body.pages.map((p: any) => [p.path, p.title, p.live]).sort()).toEqual([["/about", "About", true], ["/draft", "Draft", false], ["/team", "About", false]]);
+    expect(body.owned).toEqual([{ prefix: "/blog", exact: false, type: "post" }]);
+    expect(body.redirects).toEqual(["/gone"]);
+    expect(body.patterns).toEqual([{ from: "/old/*", to: "/new/*" }]);
+  });
+
+  async function move(id: string, path: string, redirect = false) {
+    const current = (await t.api(`/api/documents/page/${id}`)).body;
+    await t.api(`/api/documents/page/${id}`, { method: "PUT", json: { data: { ...current.draft, path }, baseUpdatedAt: current.updatedAt } });
+    return t.api(`/api/documents/page/${id}/publish`, { method: "POST", json: { redirect } });
+  }
+
+  async function rule(from: string) {
+    return (await t.api("/api/redirects")).body.redirects.find((r: any) => r.from === from);
+  }
+
+  test("publishing a page where a redirect starts pauses the redirect, and unpublishing brings it back", async () => {
+    await add("/promo", "/elsewhere");
+    expect((await t.visit("/promo")).status).toBe(301);
+    const id = await page("Promo", "/promo");
+    expect((await t.visit("/promo")).status).toBe(200);
+    expect(await rule("/promo")).toMatchObject({ to: "/elsewhere", pausedBy: id });
+    // A paused rule isn't offered as a redirect the path picker should warn about.
+    expect((await t.api("/api/actions/pages.paths", { method: "POST", json: {} })).body).toMatchObject({ redirects: [], patterns: [] });
+    await t.api(`/api/documents/page/${id}/unpublish`, { method: "POST", json: {} });
+    expect(await rule("/promo")).toMatchObject({ pausedBy: null });
+    expect((await t.visit("/promo")).status).toBe(301);
+  });
+
+  test("moving the page away brings the rule back, which keeps its address over the page's own redirect", async () => {
+    await add("/promo", "/elsewhere");
+    const id = await page("Promo", "/promo");
+    const moved = await move(id, "/sale", true);
+    expect(moved.body.redirect).toMatchObject({ from: "/promo", created: false });
+    expect(await rule("/promo")).toMatchObject({ to: "/elsewhere", source: "manual", pausedBy: null });
+    expect((await t.visit("/promo")).headers.get("location")).toBe("/elsewhere");
+  });
+
+  test("deleting the page brings the rule back; restoring it pauses the rule again", async () => {
+    await add("/promo", "/elsewhere");
+    const id = await page("Promo", "/promo");
+    const deleted = await t.api(`/api/documents/page/${id}`, { method: "DELETE" });
+    expect((await t.visit("/promo")).status).toBe(301);
+    await t.api(`/api/trash/${deleted.body.trash}/restore`, { method: "POST", json: {} });
+    expect(await rule("/promo")).toMatchObject({ pausedBy: id });
+    expect((await t.visit("/promo")).status).toBe(200);
+  });
+
+  test("a paused redirect can be turned back on, ahead of the page", async () => {
+    await add("/promo", "/elsewhere");
+    await page("Promo", "/promo");
+    const paused = await rule("/promo");
+    const resumed = await t.api("/api/actions/redirects.resume", { method: "POST", json: { id: paused.id } });
+    expect(resumed.body.redirect).toMatchObject({ from: "/promo", pausedBy: null });
+    expect((await t.visit("/promo")).status).toBe(301);
+  });
+
+  test("a redirect made after the page stays in effect when the page is published again in place", async () => {
+    const id = await page("Promo", "/promo");
+    await add("/promo", "/weekend-sale");
+    expect((await t.visit("/promo")).status).toBe(301);
+    const current = (await t.api(`/api/documents/page/${id}`)).body;
+    await t.api(`/api/documents/page/${id}`, { method: "PUT", json: { data: { ...current.draft, title: "Promo!" }, baseUpdatedAt: current.updatedAt } });
+    await t.api(`/api/documents/page/${id}/publish`, { method: "POST", json: {} });
+    expect(await rule("/promo")).toMatchObject({ pausedBy: null });
+    expect((await t.visit("/promo")).status).toBe(301);
+  });
+
+  test("other collections' pages leave redirects alone", async () => {
+    await add("/blog/kept", "/elsewhere");
+    await t.api("/api/documents/post", { method: "POST", json: { data: { title: "Hi", slug: "kept" }, publish: true } });
+    expect((await t.visit("/blog/kept")).status).toBe(301);
+  });
+});
+
+describe("page addresses other collections use", () => {
+  test("a page under another collection's prefix can't be published", async () => {
+    const made = await t.api("/api/documents/page", { method: "POST", json: { data: { title: "Sneaky", path: "/blog/sneaky", blocks: [] }, publish: true } });
+    expect(made.status).toBe(422);
+    expect(JSON.stringify(made.body)).toContain("Addresses under /blog are taken by post documents");
+    const index = await t.api("/api/documents/page", { method: "POST", json: { data: { title: "Blog", path: "/blog", blocks: [] }, publish: true } });
+    expect(index.status).toBe(201);
+  });
+});

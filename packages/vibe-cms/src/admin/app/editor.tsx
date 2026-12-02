@@ -61,7 +61,9 @@ import {
   localeName,
   useAdmin
 } from "./context.tsx";
-import { Field, FormValueContext } from "./fields.tsx";
+import { DocumentValues, Field } from "./fields.tsx";
+import { usePathIssues } from "./page-paths.tsx";
+import { pagesType } from "../../config.ts";
 import { setEditorPage, setPreviewChanges, showPreview } from "./preview.ts";
 import { Link, navigate, setNavigationBlocker } from "./router.tsx";
 import { askConfirm, confirmLeave } from "./confirm.tsx";
@@ -140,8 +142,14 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
   const clientIssues = useMemo(() => (value
     ? validate(schema, value, type === VARIABLES_TYPE ? {} : { text: (text, field) => (readsVariables(field) ? variables.resolver.text(text) : text) }).issues
     : []), [schema, value, type, variables.resolver]);
+  // A page's path can't be one another page or collection uses: checked against the site's pages as you type.
+  const pathIssues = usePathIssues(type === pagesType(config), value?.path, id, typeof doc.data?.published?.path === "string" ? doc.data.published.path : null);
+  // What stops publishing here and now; the server checks it all again.
+  const blocking = useMemo(() => [...clientIssues, ...pathIssues], [clientIssues, pathIssues]);
   // Server issues (missing references, unsuitable files) are cleared on the next edit.
   const issues = showIssues ? dedupe([...clientIssues, ...serverIssues]) : [];
+  // The fields the banner counts: the path's own problems show in the field, so they're only counted here.
+  const attention = showIssues ? new Set([...issues, ...pathIssues].map(issue => issue.path.join("."))).size : 0;
   const title = documentTitle(config, type, value);
 
   // Other people's unpublished changes, for the markers next to the fields they touch.
@@ -230,7 +238,7 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
     if(!value || busy) return null;
     if(options.publish) {
       setShowIssues(true);
-      if(clientIssues.length) {
+      if(blocking.length) {
         cms.toast("Fix the highlighted fields before publishing", { type: "error" });
         requestAnimationFrame(() => document.querySelector("[data-invalid]")?.scrollIntoView({ behavior: "smooth", block: "center" }));
         return null;
@@ -265,13 +273,13 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
     } finally {
       setBusy(null);
     }
-  }, [value, busy, id, type, locale, doc.data, clientIssues, isNewTranslation]);
+  }, [value, busy, id, type, locale, doc.data, clientIssues, blocking, isNewTranslation]);
 
   /** Saves what's unsaved, then shows what publishing would do. A new document is all yours, so it publishes straight away. */
   async function startPublish() {
     if(id === null) return void save({ publish: true });
     setShowIssues(true);
-    if(clientIssues.length) {
+    if(blocking.length) {
       cms.toast("Fix the highlighted fields before publishing", { type: "error" });
       requestAnimationFrame(() => document.querySelector("[data-invalid]")?.scrollIntoView({ behavior: "smooth", block: "center" }));
       return;
@@ -423,7 +431,7 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
   const others = (doc.data?.pending ?? []).filter(p => p.owner !== session.user.sub).map(p => p.name ?? displayUser(p.owner, session));
 
   return (
-    <FormValueContext.Provider value={value}>
+    <DocumentValues value={value} published={doc.data?.published ?? null}>
       <div className={cn("flex min-h-full flex-col", arrival)}>
         <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur-md md:px-6">
           {!settings.singleton && (
@@ -536,11 +544,11 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
                 {permissions.write ? `You can't edit the ${localeName(locale)} version.` : "You can view this document but not edit it."}
               </div>
             )}
-            {showIssues && issues.length > 0 && (
+            {attention > 0 && (
               <div className="flex items-start justify-between gap-3 rounded-[14px] bg-destructive/8 p-3 text-sm text-destructive shadow-[inset_0_0_0_1px] shadow-destructive/25">
                 <div className="flex items-start gap-2">
                   <TriangleAlertIcon className="mt-0.5 size-4" />
-                  <p>{issues.length === 1 ? "1 field needs attention" : `${issues.length} fields need attention`} before this can be published.</p>
+                  <p>{attention === 1 ? "1 field needs attention" : `${attention} fields need attention`} before this can be published.</p>
                 </div>
                 <Button variant="ghost" size="icon-xs" aria-label="Hide" onClick={() => setShowIssues(false)}><XIcon /></Button>
               </div>
@@ -657,7 +665,7 @@ export function EditorPage({ type, id }: { type: string, id: string | null }) {
           <UnpublishDialog open={unpublishOpen} onOpenChange={setUnpublishOpen} type={type} id={id} onDone={applyResult} onError={handleError} />
         </>
       )}
-    </FormValueContext.Provider>
+    </DocumentValues>
   );
 }
 
