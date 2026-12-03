@@ -60,7 +60,7 @@ A branch exists only while it has something to publish: saving a copy equal to l
 
 ### Change
 
-`src/changes/index.ts`, shared by the engine and the editor:
+`src/changes/` (`diff.ts` defines `Change`, re-exported from `index.ts`), shared by the engine and the editor:
 
 ```ts
 type Change = {

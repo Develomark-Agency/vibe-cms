@@ -246,7 +246,7 @@ function pluginSummary(access: Access, session: Session): PluginGrants {
 
 function allows(rules: RoleRules, { action, type, locale, scope }: Permit): boolean {
   if(rules.all) return true;
-  // Who may sign in, and as what: role managers too, limited to roles within their own (signin.ts).
+  // Who may sign in, and as what: role managers too, limited to roles within their own (signin/users.ts).
   if(scope === "users") return rules.manageRoles === true;
   if(scope === "site") return rules.siteSettings === true;
   if(scope === "activity") return rules.viewActivity === true;

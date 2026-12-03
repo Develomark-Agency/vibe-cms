@@ -34,7 +34,7 @@ New tables in `apps/panel/src/server/schema.ts`:
 
 **Hub permissions**, held by roles: `members` (invite, change roles, remove), `roles` (create and edit hub roles), `templates` (create, edit, delete), `addSites`, `removeSites`. Below owner and admin, `members` and `roles` only reach as far as the holder's own permissions. `owner` has all and cannot be removed or demoted by anyone else; `admin` has all but cannot touch the owner.
 
-**Bootstrap.** Until the hub has an owner, it prints a one-time setup link to its logs, same pattern as `announceSetup` on sites ([signin.ts](../packages/vibe-cms/src/handler/signin.ts)): a random token in `panel_meta`, shown as `https://<hub>/#setup=<token>`. Whoever opens it and signs in through the identity provider becomes `owner`; the token is then deleted. `PANEL_ALLOW` still applies. Until an owner exists, nobody else can sign in.
+**Bootstrap.** Until the hub has an owner, it prints a one-time setup link to its logs, same pattern as `announceSetup` on sites ([signin/setup.ts](../packages/vibe-cms/src/handler/signin/setup.ts)): a random token in `panel_meta`, shown as `https://<hub>/#setup=<token>`. Whoever opens it and signs in through the identity provider becomes `owner`; the token is then deleted. `PANEL_ALLOW` still applies. Until an owner exists, nobody else can sign in.
 
 **Members.** Signing in no longer implies membership beyond passing `PANEL_ALLOW`:
 - A user who passes `PANEL_ALLOW` but has no member row can sign in and sees nothing, unless they hold a site assignment.
