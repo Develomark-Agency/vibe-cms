@@ -13,7 +13,7 @@ import { Link } from "./router.tsx";
  * longer find it, at the top of the form and under the Section ID field of a block whose ID changed.
  */
 
-interface SectionLinks {
+export interface SectionLinks {
   /** Links from other documents to this one that name a section. */
   links: IncomingLink[],
   /** The section IDs the form has now. */
