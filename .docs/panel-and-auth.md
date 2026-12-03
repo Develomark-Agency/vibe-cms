@@ -135,7 +135,8 @@ The only contract between the panel and a site's editor. Small, versioned, and c
 ```ts
 // panel → editor
 type PanelMessage =
-  | { type: "vibe:code"; code: string }
+  | { type: "vibe:code"; code: string; base?: string } // base: where the panel shows this site, e.g. "/s/<id>"
+  | { type: "vibe:base"; base: string }                 // same, sent on ready for editors that need no code (dev)
   | { type: "vibe:navigate"; path: string };          // e.g. deep link from the panel URL
 
 // editor → panel
