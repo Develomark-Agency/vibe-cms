@@ -3,7 +3,7 @@ import type { LocaleOf, QueryClient } from "../query/index.ts";
 import { eq } from "../query/index.ts";
 import v from "../schema/index.ts";
 import type { FieldOptions, LiteralSchema, ObjectSchema, OptionalSchema, Output, SectionIdSchema, Shape, TextSchema } from "../schema/types.ts";
-import { formats } from "../schema/validate.ts";
+import { formats } from "../schema/validate/index.ts";
 import { SECTION_FIELD } from "../sections.ts";
 
 type Icon = FieldOptions<unknown>["icon"];

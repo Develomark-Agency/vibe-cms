@@ -1,6 +1,6 @@
 import { getSchema, HttpError } from "../../config.ts";
 import type { DocumentData, TextSchema } from "../../schema/types.ts";
-import { isRecord, validate } from "../../schema/validate.ts";
+import { isRecord, validate } from "../../schema/validate/index.ts";
 import { can, require, type Permit } from "../auth.ts";
 import { all, getMeta, run } from "../db.ts";
 import type { D1Statement } from "../platform.ts";

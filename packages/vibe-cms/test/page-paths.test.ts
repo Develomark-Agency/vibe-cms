@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildTree, checkPath, cleanPath, countPages, findNode, missingParent, ownedByTemplate, ownerOf, suggestPaths, type PagePaths } from "../src/page-paths.ts";
-import { formats } from "../src/schema/validate.ts";
+import { formats } from "../src/schema/validate/index.ts";
 
 const data: PagePaths = {
   pages: [

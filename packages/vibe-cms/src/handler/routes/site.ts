@@ -4,7 +4,7 @@ import pkg from "../../../package.json" with { type: "json" };
 import type { OrgStatus } from "../../org/index.ts";
 import { Engine, type EngineState, type SiteSettings } from "../engine/index.ts";
 import type { SiteWarning } from "../images.ts";
-import { signInMode } from "../signin.ts";
+import { signInMode } from "../signin/index.ts";
 import { cors, json, type SiteEnv } from "../http.ts";
 import type { ExecutionContext } from "../platform.ts";
 

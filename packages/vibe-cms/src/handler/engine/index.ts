@@ -1,7 +1,7 @@
 import { HttpError, type AnyConfig } from "../../config.ts";
 import type { SiteOrg } from "../org.ts";
 import type { RoleStore } from "../roles.ts";
-import type { SignInConfig } from "../signin.ts";
+import type { SignInConfig } from "../signin/index.ts";
 import type { DocumentMeta } from "../../query/index.ts";
 import type { DocumentData } from "../../schema/types.ts";
 import type { Session, WriteAction } from "../../server/index.ts";

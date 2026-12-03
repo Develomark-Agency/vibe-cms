@@ -10,7 +10,7 @@ import { Spinner } from "../components/ui/spinner.tsx";
 import { cn } from "../lib/utils.ts";
 import { ApiError } from "./client.ts";
 import { useAdmin } from "./context.tsx";
-import { formatBytes } from "./pickers.tsx";
+import { formatBytes } from "./pickers/index.tsx";
 import { parseCsv, stringifyCsv } from "./csv.ts";
 import { Segmented } from "./segmented.tsx";
 

@@ -1,5 +1,5 @@
 import { HttpError } from "../../config.ts";
-import { isRecord } from "../../schema/validate.ts";
+import { isRecord } from "../../schema/validate/index.ts";
 import { BACKUP_ACCESS_KEY, backupAccess, require } from "../auth.ts";
 import { detectFavicon, inlineIcon } from "../favicon.ts";
 import { eq } from "drizzle-orm";

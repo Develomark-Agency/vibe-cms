@@ -1,6 +1,6 @@
 import { parseSize } from "../../schema/builders.ts";
 import type { AnySchema, ArraySchema, AssetMeta, AssetSchema, ObjectSchema, OptionalSchema, UnionSchema } from "../../schema/types.ts";
-import { isAssetValue, isRecord, pickUnionOption } from "../../schema/validate.ts";
+import { isAssetValue, isRecord, pickUnionOption } from "../../schema/validate/index.ts";
 import { mimeMatches } from "../analyze.ts";
 
 export function checkAsset(schema: AssetSchema, mime: string, size: number, meta: AssetMeta): string | undefined {

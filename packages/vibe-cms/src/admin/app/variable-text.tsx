@@ -4,7 +4,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef } from "react";
 import { cn } from "../lib/utils.ts";
 import { useAdmin } from "./context.tsx";
-import { contentToText, InsertVariableButton, textToContent, attrsFor, useMentionMenu, VariableNode } from "./variables.tsx";
+import { contentToText, InsertVariableButton, textToContent, attrsFor, useMentionMenu, VariableNode } from "./variables/index.tsx";
 
 /**
  * A text field that shows variables as chips: `@` at the start of a word, or the “@ Variable” button,

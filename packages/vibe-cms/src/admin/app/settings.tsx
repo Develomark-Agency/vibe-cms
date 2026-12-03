@@ -12,7 +12,7 @@ import { Switch } from "../components/ui/switch.tsx";
 import { cn } from "../lib/utils.ts";
 import { useAdmin } from "./context.tsx";
 import { PageForm, PageHeader } from "./page.tsx";
-import { MediaLibraryDialog } from "./pickers.tsx";
+import { MediaLibraryDialog } from "./pickers/index.tsx";
 import { getPanelAccent, postToPanel } from "./session.ts";
 import { setAccent } from "./theme.ts";
 

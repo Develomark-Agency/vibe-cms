@@ -7,7 +7,7 @@ import { isExternalHref, isLinkNode, normalizeAnchor, outputHref, withAnchor } f
 import { richText, renderRichText, type RichTextOutput } from "../src/rich-text/index.ts";
 import { link as linkNode } from "../src/rich-text/schema.ts";
 import v, { link, toJsonSchema, validate, type InferOutput } from "../src/schema/index.ts";
-import { findReferences, mapLinks } from "../src/schema/validate.ts";
+import { findReferences, mapLinks } from "../src/schema/validate/index.ts";
 import { createD1, createR2 } from "./helpers.ts";
 
 // --- Schema and validation ------------------------------------------------------------

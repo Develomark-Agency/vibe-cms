@@ -7,7 +7,7 @@ import { formatRelative } from "../admin/app/context.tsx";
 import { VIA_LABELS } from "../admin/app/via.ts";
 import type { Via } from "../handler/activity.ts";
 import type { PanelBackend, PanelUser } from "./backend.ts";
-import { Loading, PageHeader } from "./access.tsx";
+import { Loading, PageHeader } from "./access/index.ts";
 import { go } from "./location.ts";
 
 /**

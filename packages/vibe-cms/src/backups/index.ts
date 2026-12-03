@@ -2,7 +2,7 @@ import type { ActionCaller } from "../actions/client.ts";
 import { ORPCError } from "@orpc/client";
 import { isRetryable } from "../actions/errors.ts";
 import { pool } from "./pool.ts";
-import { BACKUP_TABLE_NAMES, type BackupFile, type BackupManifest, type BackupTable, type RestoreCheck } from "../handler/backups.ts";
+import { BACKUP_TABLE_NAMES, type BackupFile, type BackupManifest, type BackupTable, type RestoreCheck } from "../handler/backups/index.ts";
 
 /**
  * Taking and restoring snapshots through the `backups.*` actions: the one client the
@@ -10,8 +10,8 @@ import { BACKUP_TABLE_NAMES, type BackupFile, type BackupManifest, type BackupTa
  * connection or a restarted run only repeats the step it was on. See `vibe-cms docs backups`.
  */
 
-export type { BackupFile, BackupManifest, BackupTable, RestoreCheck } from "../handler/backups.ts";
-export { BACKUP_TABLE_NAMES } from "../handler/backups.ts";
+export type { BackupFile, BackupManifest, BackupTable, RestoreCheck } from "../handler/backups/index.ts";
+export { BACKUP_TABLE_NAMES } from "../handler/backups/index.ts";
 
 /**
  * Where snapshots live: a folder, a bucket. Paths use `/`. A snapshot is

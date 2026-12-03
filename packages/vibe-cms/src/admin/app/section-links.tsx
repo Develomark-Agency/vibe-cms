@@ -3,7 +3,7 @@ import { LinkIcon } from "lucide-react";
 import { useContext, useMemo, type ReactNode } from "react";
 import type { IncomingLink } from "../../handler/engine/index.ts";
 import type { DocumentData, ObjectSchema } from "../../schema/types.ts";
-import type { Path } from "../../schema/validate.ts";
+import type { Path } from "../../schema/validate/index.ts";
 import { findSections, hasSections, type Section } from "../../sections.ts";
 import { sharedContext, useAdmin } from "./context.tsx";
 import { Link } from "./router.tsx";

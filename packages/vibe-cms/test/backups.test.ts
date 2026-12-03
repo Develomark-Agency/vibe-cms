@@ -6,7 +6,7 @@ import { createActionClient, httpCaller, type CoreActions } from "../src/actions
 import { folderStore } from "../src/backups/fs.ts";
 import { BackupError, listSnapshots, packSnapshot, planRestore, restoreSnapshot, takeSnapshot, unpackSnapshot, verifyRestore, type BackupStore } from "../src/backups/index.ts";
 import { can } from "../src/handler/auth.ts";
-import { UPLOAD_LIMITS } from "../src/handler/backups.ts";
+import { UPLOAD_LIMITS } from "../src/handler/backups/index.ts";
 import { createHandler } from "../src/handler/index.ts";
 import { config, roles } from "./fixture.ts";
 import { createD1, createR2, ctx, png } from "./helpers.ts";

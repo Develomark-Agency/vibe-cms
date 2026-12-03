@@ -5,7 +5,7 @@ import { normalizeOrg, ORG_MOVE_SCOPE, ORG_MOVE_TOKEN_TTL } from "vibe-cms/org";
 import { emailVerified } from "./oidc.ts";
 import { freshIdToken, db, json, oidcConfig, type Env, type SessionRow } from "./shared.ts";
 import * as t from "./schema.ts";
-import { siteClaims } from "./access.ts";
+import { siteClaims } from "./access/index.ts";
 
 /**
  * The panel as the hub of an org. Sites trust the org (`VIBE_ORG`), find this hub through the

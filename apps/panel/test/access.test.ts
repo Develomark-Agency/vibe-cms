@@ -185,7 +185,7 @@ describe("sites, assignments and templates", () => {
     const added = await json(panel("/api/sites", { method: "POST", body: JSON.stringify({ url: "https://later.test", templateId: templates[0].id }) }));
     expect(added.template.state).toBe("pending");
     sites["https://later.test"] = handler;
-    const { retryTemplates } = await import("../src/server/access.ts");
+    const { retryTemplates } = await import("../src/server/access/index.ts");
     await retryTemplates(env);
     expect((await json(panel(`/api/sites/${added.id}/access`))).template).toMatchObject({ state: "applied" });
 

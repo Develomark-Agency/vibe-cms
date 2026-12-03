@@ -13,7 +13,7 @@ import { cn } from "../lib/utils.ts";
 import { Delayed, useArrival } from "./delayed.tsx";
 import { DragHandle, DropLine, MoveButtons, useReorder } from "./reorder.tsx";
 import { collectionLabel, collectionSettings, displayUser, documentTitle, formatDate, formatRelative, localeName, titleField, useAdmin } from "./context.tsx";
-import { EditorPage } from "./editor.tsx";
+import { EditorPage } from "./editor/index.tsx";
 import { Marked, markTitle } from "./marked.tsx";
 import { Page, PageHeader } from "./page.tsx";
 import { Link, navigate, useLocation } from "./router.tsx";

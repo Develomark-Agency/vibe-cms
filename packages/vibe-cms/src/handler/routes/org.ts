@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { HttpError } from "../../config.ts";
 import { require } from "../auth.ts";
 import { jsonInput, type SiteEnv } from "../http.ts";
-import { announceOnRequest, needsSetup } from "../signin.ts";
+import { announceOnRequest, needsSetup } from "../signin/index.ts";
 
 /** The org whose hub the site trusts, and moving to another one. */
 export const org = new Hono<SiteEnv>()

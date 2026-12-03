@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { HttpError } from "../../config.ts";
 import { consumeCode, createCode, issueSession } from "../auth.ts";
-import { PREVIEW_TTL, previewCookie, previewScriptResponse, previewWindowResponse, safePath } from "../preview.ts";
+import { PREVIEW_TTL, previewCookie, previewScriptResponse, previewWindowResponse, safePath } from "../preview/index.ts";
 import { redirect, type SiteEnv } from "../http.ts";
 
 /**

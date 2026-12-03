@@ -4,7 +4,7 @@ import type { IconName } from "../icons.ts";
 import type { QueryClient } from "../query/index.ts";
 import type { AnySchema, DocumentData, JsonValue } from "../schema/types.ts";
 import type { DocumentMeta } from "../query/index.ts";
-import type { Issue } from "../schema/validate.ts";
+import type { Issue } from "../schema/validate/index.ts";
 import type { ActionClient } from "../actions/client.ts";
 import type { CoreActions } from "../actions/core.ts";
 

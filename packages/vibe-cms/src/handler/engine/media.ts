@@ -1,6 +1,6 @@
 import { getSchema, HttpError } from "../../config.ts";
 import type { AssetMeta, AssetSchema } from "../../schema/types.ts";
-import { schemaAt } from "../../schema/validate.ts";
+import { schemaAt } from "../../schema/validate/index.ts";
 import { analyzeImage, mimeFor, mimeMatches } from "../analyze.ts";
 import { require } from "../auth.ts";
 import { and, count, desc, eq, isNotNull, isNull, like, or, sql, type SQL } from "drizzle-orm";

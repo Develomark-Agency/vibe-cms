@@ -2,13 +2,13 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { assignKeys, deepEqual, diff, getAt, type Change, type Detail, type Segment } from "../../changes/index.ts";
 import type { BranchChanges } from "../../handler/engine/index.ts";
 import type { Via } from "../../handler/activity.ts";
-import type { Path } from "../../schema/validate.ts";
+import type { Path } from "../../schema/validate/index.ts";
 import type { ObjectSchema } from "../../schema/types.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover.tsx";
 import { cn } from "../lib/utils.ts";
 import { displayUser, formatDate, formatRelative, useAdmin } from "./context.tsx";
-import { Value } from "./publish.tsx";
+import { Value } from "./publish/index.tsx";
 import { VIA_LABELS } from "./via.ts";
 
 /** One field's values: live, yours when you changed it, and other people's unpublished ones. */

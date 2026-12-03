@@ -3,7 +3,7 @@ import type { Next } from "hono";
 import { HttpError } from "../../config.ts";
 import { Engine } from "../engine/index.ts";
 import * as oauth from "../oauth.ts";
-import { cookieIdentity, SIGNIN_COOKIE } from "../signin.ts";
+import { cookieIdentity, SIGNIN_COOKIE } from "../signin/index.ts";
 import { json, jsonInput, readCookie, type SiteContext, type SiteEnv } from "../http.ts";
 
 /**

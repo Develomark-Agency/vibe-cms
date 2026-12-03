@@ -23,7 +23,7 @@ import { defineReactWidget } from "../admin/react.tsx";
 import { Button, cn, MediaLibraryDialog, Popover, PopoverContent, PopoverTrigger, Separator, Toggle } from "../admin/ui.ts";
 import { LinkSearch, LinkSectionInput, LinkSummary, OpenLinkButton, type LinkPick } from "../admin/app/link-picker.tsx";
 import type { RichEditorOptions } from "./index.ts";
-import { attrsUse, InsertVariableButton, attrsFor, useMentionMenu, VariableNode as VariableExtension } from "../admin/app/variables.tsx";
+import { attrsUse, InsertVariableButton, attrsFor, useMentionMenu, VariableNode as VariableExtension } from "../admin/app/variables/index.tsx";
 import { nodeUse } from "../variables/index.ts";
 import type { Block, InlineNode, Mark, RichTextDoc, TextNode, VariableNode } from "./schema.ts";
 

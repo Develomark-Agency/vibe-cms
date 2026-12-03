@@ -1,7 +1,7 @@
 import { getSchema, HttpError, linkableTypes, pagesType } from "../../config.ts";
 import type { Condition } from "../../query/index.ts";
 import type { DocumentData, LinkTarget } from "../../schema/types.ts";
-import type { Issue } from "../../schema/validate.ts";
+import type { Issue } from "../../schema/validate/index.ts";
 import { documentLink, normalizeAnchor } from "../../links.ts";
 import { can, require } from "../auth.ts";
 import { and, eq } from "drizzle-orm";

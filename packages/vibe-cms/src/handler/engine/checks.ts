@@ -1,7 +1,7 @@
 import { getSchema, HttpError } from "../../config.ts";
 import type { Condition } from "../../query/index.ts";
 import type { AnySchema, ArraySchema, AssetSchema, DocumentData, LinkSchema, LinkTarget, ObjectSchema, RefSchema, TextSchema } from "../../schema/types.ts";
-import { findReferences, schemaAt, type FoundReference, type Issue } from "../../schema/validate.ts";
+import { findReferences, schemaAt, type FoundReference, type Issue } from "../../schema/validate/index.ts";
 import { applies, describeCondition, matches, stripInactive, type Condition as FieldCondition } from "../../schema/conditions.ts";
 import { exclusiveFields, hasWhere } from "../../schema/lists.ts";
 import { hasSections, sectionIds } from "../../sections.ts";

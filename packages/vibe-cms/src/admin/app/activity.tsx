@@ -12,7 +12,7 @@ import type { SessionState } from "./client.ts";
 import { collectionLabel, displayUser, formatDate, formatRelative, localeName, useAdmin } from "./context.tsx";
 import { Delayed, useArrival } from "./delayed.tsx";
 import { ATTEMPTS, LABELS } from "./activity-labels.ts";
-import { Collapse } from "./fields.tsx";
+import { Collapse } from "./fields/index.tsx";
 import { Page, PageHeader } from "./page.tsx";
 import { RetentionButton } from "./retention.tsx";
 import { Link } from "./router.tsx";

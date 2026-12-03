@@ -2,7 +2,7 @@ import { or, sql, type SQL } from "drizzle-orm";
 import { documents } from "../db/schema.ts";
 import { getSchema, type AnyConfig } from "../config.ts";
 import type { LinkTarget, RefSchema } from "../schema/types.ts";
-import { findReferences, readTextLinks } from "../schema/validate.ts";
+import { findReferences, readTextLinks } from "../schema/validate/index.ts";
 import { all, getMeta } from "./db.ts";
 import type { D1, D1Statement, ExecutionContext } from "./platform.ts";
 

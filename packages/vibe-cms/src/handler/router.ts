@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { HttpError } from "../config.ts";
 import { fromHttpError } from "../actions/define.ts";
 import { errorBody, isActionError } from "../actions/errors.ts";
-import { announceClaim, announceSetup } from "./signin.ts";
+import { announceClaim, announceSetup } from "./signin/index.ts";
 import { activityFromRequest } from "./activity.ts";
 import { Engine } from "./engine/index.ts";
 import { errorResponse, json, readSession, type SiteEnv } from "./http.ts";

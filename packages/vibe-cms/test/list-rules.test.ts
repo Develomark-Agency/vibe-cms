@@ -6,7 +6,7 @@ import type { D1, D1Statement } from "../src/handler/platform.ts";
 import { matches } from "../src/schema/conditions.ts";
 import v, { toJsonSchema, validate } from "../src/schema/index.ts";
 import { listRuleErrors } from "../src/schema/lists.ts";
-import { duplicates } from "../src/schema/validate.ts";
+import { duplicates } from "../src/schema/validate/index.ts";
 import { createD1, createR2 } from "./helpers.ts";
 
 const town = v.object({

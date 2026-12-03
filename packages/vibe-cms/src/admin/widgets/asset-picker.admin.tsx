@@ -1,6 +1,6 @@
 import type { AssetPickerOptions } from "../../media/index.ts";
 import type { OptionalSchema } from "../../schema/types.ts";
-import { AssetControl } from "../app/pickers.tsx";
+import { AssetControl } from "../app/pickers/index.tsx";
 import { defineReactWidget } from "../react.tsx";
 
 /** The default widget for `image()`, `video()` and `file()`. */

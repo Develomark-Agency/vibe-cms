@@ -1,7 +1,7 @@
 import { getSchema, HttpError } from "../../config.ts";
 import type { Order, Condition } from "../../query/index.ts";
 import type { DocumentData, ObjectSchema, TextSchema } from "../../schema/types.ts";
-import { validate, type Issue } from "../../schema/validate.ts";
+import { validate, type Issue } from "../../schema/validate/index.ts";
 import { describeCondition, inactiveFields, stripInactive } from "../../schema/conditions.ts";
 import { exclusiveFields, hasWhere } from "../../schema/lists.ts";
 import { sectionIssues } from "../../sections.ts";

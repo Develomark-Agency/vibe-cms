@@ -1,6 +1,6 @@
 import type { DocumentMeta } from "../../query/index.ts";
 import type { DocumentData, ObjectSchema } from "../../schema/types.ts";
-import { readTextLinks } from "../../schema/validate.ts";
+import { readTextLinks } from "../../schema/validate/index.ts";
 import type { BranchRow, DocumentRow } from "../../db/schema.ts";
 import { withPositionalKeys, type Branch } from "../../changes/index.ts";
 

@@ -1,7 +1,7 @@
 import { getSchema, HttpError } from "../../config.ts";
 import type { WithOptions, Condition } from "../../query/index.ts";
 import type { AnySchema, ArraySchema, AssetMeta, LinkSchema, LinkTarget, ObjectSchema, RefSchema } from "../../schema/types.ts";
-import { findReferences, mapLinks } from "../../schema/validate.ts";
+import { findReferences, mapLinks } from "../../schema/validate/index.ts";
 import { isExternalHref, linkTarget, normalizeAnchor, outputHref, withAnchor } from "../../links.ts";
 import { extensionFor } from "../analyze.ts";
 import { can } from "../auth.ts";

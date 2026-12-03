@@ -1,7 +1,7 @@
 import { getSchema, HttpError } from "../../config.ts";
 import type { SerializedQuery, QueryArgs, DocumentMeta } from "../../query/index.ts";
 import type { DocumentData, ObjectSchema } from "../../schema/types.ts";
-import { hasLinks, hasTextLinks, readTextLinks, shapeMismatches } from "../../schema/validate.ts";
+import { hasLinks, hasTextLinks, readTextLinks, shapeMismatches } from "../../schema/validate/index.ts";
 import { hasSections, resolveSections } from "../../sections.ts";
 import { require } from "../auth.ts";
 import { all, first } from "../db.ts";

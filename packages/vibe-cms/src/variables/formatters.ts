@@ -1,6 +1,6 @@
 import type { ObjectSchema, ShapeInput, Shape } from "../schema/types.ts";
 import * as v from "../schema/builders.ts";
-import { validate } from "../schema/validate.ts";
+import { validate } from "../schema/validate/index.ts";
 import type { FormatStep, FormatterArgsInfo } from "./tokens.ts";
 
 /** What a value is, for chaining formatters: each step takes what the one before it gave. */

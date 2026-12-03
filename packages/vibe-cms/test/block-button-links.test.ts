@@ -4,7 +4,7 @@ import { renderBlocks } from "../src/blocks/html.ts";
 import { defineConfig } from "../src/config.ts";
 import { createHandler } from "../src/handler/index.ts";
 import v, { link, validate } from "../src/schema/index.ts";
-import { readTextLinks, shapeMismatches } from "../src/schema/validate.ts";
+import { readTextLinks, shapeMismatches } from "../src/schema/validate/index.ts";
 import { createD1, createR2 } from "./helpers.ts";
 
 // The built-in blocks' buttons stored their link as text before it was a link field (`fromText`).

@@ -12,7 +12,7 @@ import { attachBody, siteBody } from "./validate.ts";
 import { addSite, attachSite } from "../sites.ts";
 import { review } from "../review.ts";
 import { access } from "./access.ts";
-import { announceSetup, hasOwner, hubAccess, requireVisibleSite, visibleSiteIds } from "../access.ts";
+import { announceSetup, hasOwner, hubAccess, requireVisibleSite, visibleSiteIds } from "../access/index.ts";
 
 declare const __VIBE_VERSION__: string | undefined;
 
