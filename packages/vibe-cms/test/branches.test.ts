@@ -246,6 +246,28 @@ describe("branches", () => {
     expect(again).toMatchObject({ status: "published", published: { title: "Spring sale" }, pending: [] });
   });
 
+  test("publishing after an unpublish restores the whole document, with the changes that were open", async () => {
+    const doc = await published();
+    await edit(alice, doc.id, { title: "Summer sale" });
+    const off = await ok(t.call(dev, "documents.unpublish", { type: "post", id: doc.id }));
+    expect(off).toMatchObject({ status: "draft" });
+    const alices = await ok(t.call(alice, "documents.get", { type: "post", id: doc.id }));
+    expect(alices).toMatchObject({ mine: true, draft: { ...post, title: "Summer sale" }, publishedVer: null });
+    // Publishing as the owner brings back every field, not just the one that changed.
+    const again = await ok(t.call(dev, "documents.publish", { type: "post", id: doc.id }));
+    expect(again).toMatchObject({ status: "published", published: { ...post, title: "Summer sale" }, pending: [] });
+  });
+
+  test("branches open at an unpublish conflict wherever they differ", async () => {
+    const doc = await published();
+    await edit(alice, doc.id, { title: "Summer sale" });
+    await edit(bob, doc.id, { title: "Winter sale" });
+    await ok(t.call(dev, "documents.unpublish", { type: "post", id: doc.id }));
+    const publish = await t.call(dev, "documents.publish", { type: "post", id: doc.id });
+    expect(publish.status).toBe(409);
+    expect(publish.body.error ?? publish.body.message).toMatch(/^Title was changed differently by (Alice and Bob|Bob and Alice)\. Choose which to publish\.$/);
+  });
+
   test("deleting and restoring brings the branches back", async () => {
     const doc = await published();
     await edit(alice, doc.id, { title: "Summer sale" });

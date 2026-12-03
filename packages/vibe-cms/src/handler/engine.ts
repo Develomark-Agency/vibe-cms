@@ -1933,10 +1933,15 @@ export class Engine {
 
   /**
    * Unpublishing leaves nothing to edit when no one has a branch, so the live copy becomes `owner`'s,
-   * started from nothing: publishing it again brings it all back.
+   * started from nothing: publishing it again brings it all back. Branches already open are started from
+   * nothing too, keeping their data: with no live copy for them to differ from, their whole contents are
+   * their changes, so publishing brings back the fields they didn't touch as well.
    */
   private keepCopyStatements(id: string, locale: string, row: DocumentRow, open: BranchRow[], owner: string, name: string | null): Array<BatchItem<"sqlite">> {
-    if(open.length || row.published === null) return [];
+    if(row.published === null) return [];
+    if(open.length) {
+      return [this.orm.update(branches).set({ base_ver: null, base: null }).where(and(eq(branches.id, id), eq(branches.locale, locale)))];
+    }
     const now = Date.now();
     return [
       this.orm.insert(branches).values({ id, locale, owner, owner_name: name, base_ver: null, base: null, data: row.published, via: this.activityScope.via, created_at: now, updated_at: now })
