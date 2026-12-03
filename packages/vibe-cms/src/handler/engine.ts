@@ -1496,8 +1496,8 @@ export class Engine {
 
   /**
    * Links to a section of a document whose blocks have IDs must name one of its sections: in its live copy or
-   * anyone's unpublished changes, in any language. Documents without sections (pages from templates) take any
-   * section ID. A section ID the writing document's links already had is kept, so a section renamed since
+   * anyone's unpublished changes, in any language. Documents of a type that can't have sections (pages from
+   * templates) take any section ID; one whose type can have sections but has none yet refuses every ID. A section ID the writing document's links already had is kept, so a section renamed since
    * doesn't stop unrelated edits saving; the editor warns about those links instead.
    */
   private async checkLinkSections(links: FoundReference[], self?: string, own?: Set<string>): Promise<Issue[]> {
