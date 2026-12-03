@@ -12,8 +12,8 @@ import { ActivityList } from "./activity.tsx";
 import { askConfirm } from "./confirm.tsx";
 import { collectionSchema, displayUser, documentTitle, formatDate, formatRelative, useAdmin } from "./context.tsx";
 import { Delayed, useArrival } from "./delayed.tsx";
-import { Field } from "./fields.tsx";
-import { ChangeView, FieldName } from "./publish.tsx";
+import { Field } from "./fields/index.tsx";
+import { ChangeView, FieldName } from "./publish/index.tsx";
 import { Link, navigate, useLocation } from "./router.tsx";
 import { Segmented } from "./segmented.tsx";
 

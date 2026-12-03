@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { DEV_SESSION } from "../auth.ts";
 import { activityFromRequest } from "../activity.ts";
-import { Engine } from "../engine.ts";
+import { Engine } from "../engine/index.ts";
 import { handleMcp } from "../mcp.ts";
 import * as oauth from "../oauth.ts";
 import { json, type SiteEnv } from "../http.ts";

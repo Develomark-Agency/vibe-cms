@@ -4,7 +4,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import { z } from "zod";
 import { HttpError } from "../config.ts";
 import type { Permit, PluginPermit } from "../handler/auth.ts";
-import type { Engine } from "../handler/engine.ts";
+import type { Engine } from "../handler/engine/index.ts";
 import { codeForStatus, type ActionError, type ActionErrorCode } from "./errors.ts";
 import type { ActionInput } from "./inputs.ts";
 

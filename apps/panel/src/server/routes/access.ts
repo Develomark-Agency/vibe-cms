@@ -23,7 +23,7 @@ import {
   siteRoles,
   unassign,
   updateMember
-} from "../access.ts";
+} from "../access/index.ts";
 import { siteById } from "../shared.ts";
 import type { AppContext, AppEnv } from "../context.ts";
 

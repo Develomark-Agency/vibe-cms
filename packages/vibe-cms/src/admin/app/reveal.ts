@@ -1,6 +1,6 @@
 import type { AnyConfig } from "../../config.ts";
 import type { ArraySchema, OptionalSchema } from "../../schema/types.ts";
-import type { Path } from "../../schema/validate.ts";
+import type { Path } from "../../schema/validate/index.ts";
 import { collectionSchema } from "./context.tsx";
 import { match, navigate } from "./router.tsx";
 

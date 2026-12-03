@@ -6,7 +6,7 @@ import { pluginCan } from "../src/admin/app/client.ts";
 import { defineConfig, type RoleRules } from "../src/index.ts";
 import { definePlugin } from "../src/descriptor.ts";
 import { canPlugin, permissionSummary, type Access } from "../src/handler/auth.ts";
-import { Engine, type EngineState } from "../src/handler/engine.ts";
+import { Engine, type EngineState } from "../src/handler/engine/index.ts";
 import { createHandler } from "../src/handler/index.ts";
 import { PluginHost } from "../src/handler/plugins.ts";
 import { roleSchema } from "../src/handler/roles.ts";

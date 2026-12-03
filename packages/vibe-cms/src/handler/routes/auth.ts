@@ -14,7 +14,7 @@ import {
   SIGNIN_COOKIE,
   signInMode,
   signOut
-} from "../signin.ts";
+} from "../signin/index.ts";
 import { jsonInput, readCookie, type SiteEnv } from "../http.ts";
 
 /** Who is signed in, and how people sign in: the editor's session, a site's own passkeys or identity provider. */

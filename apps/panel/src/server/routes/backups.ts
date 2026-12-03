@@ -5,7 +5,7 @@ import { PanelError } from "vibe-cms/panel";
 import { packSnapshot } from "vibe-cms/backups";
 import { bucketStore, canRestore, cleanPolicy, defaultPolicy, enqueue, processBackups, savePolicy, siteBackups } from "../backups.ts";
 import { hubOrg } from "../hub.ts";
-import { hubAccess, requireSiteManager } from "../access.ts";
+import { hubAccess, requireSiteManager } from "../access/index.ts";
 import * as t from "../schema.ts";
 import { db, siteById } from "../shared.ts";
 import { waitUntil, type AppContext, type AppEnv } from "../context.ts";

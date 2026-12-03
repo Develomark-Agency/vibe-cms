@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ImageIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { SiteSettings, SiteSettingsPatch } from "../../handler/engine.ts";
+import type { SiteSettings, SiteSettingsPatch } from "../../handler/engine/index.ts";
 import { SiteMark } from "../components/site-mark.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Input } from "../components/ui/input.tsx";
@@ -12,7 +12,7 @@ import { Switch } from "../components/ui/switch.tsx";
 import { cn } from "../lib/utils.ts";
 import { useAdmin } from "./context.tsx";
 import { PageForm, PageHeader } from "./page.tsx";
-import { MediaLibraryDialog } from "./pickers.tsx";
+import { MediaLibraryDialog } from "./pickers/index.tsx";
 import { getPanelAccent, postToPanel } from "./session.ts";
 import { setAccent } from "./theme.ts";
 

@@ -8,7 +8,7 @@ import { createActionClient, encodeInput } from "../../actions/client.ts";
 import type { CoreActions } from "../../actions/core.ts";
 import { codeForStatus } from "../../actions/errors.ts";
 import { createQueryClient } from "../../query/index.ts";
-import type { SiteSettings } from "../../handler/engine.ts";
+import type { SiteSettings } from "../../handler/engine/index.ts";
 import type { SiteApi } from "../../handler/router.ts";
 import type { Session } from "../../server/index.ts";
 import type { AdminClient } from "../index.ts";

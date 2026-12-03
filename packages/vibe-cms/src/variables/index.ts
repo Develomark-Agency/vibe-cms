@@ -15,7 +15,7 @@ import type {
   TextSchema,
   UnionSchema
 } from "../schema/types.ts";
-import { isBinding, isRecord, LINK_HREF, pickUnionOption, type Issue, type Path } from "../schema/validate.ts";
+import { isBinding, isRecord, LINK_HREF, pickUnionOption, type Issue, type Path } from "../schema/validate/index.ts";
 import { formatterRegistry, type FormatContext, type FormatterRegistry, type ValueKind } from "./formatters.ts";
 import { escapeText, parseTemplate, serializeUse, type FormatStep, type VariableUse } from "./tokens.ts";
 import { GLOBAL } from "./schema.ts";
@@ -23,7 +23,7 @@ import { GLOBAL } from "./schema.ts";
 export * from "./tokens.ts";
 export * from "./formatters.ts";
 export { VARIABLES_TYPE, VARIABLES_ID, GLOBAL } from "./schema.ts";
-export { isBinding, type Binding } from "../schema/validate.ts";
+export { isBinding, type Binding } from "../schema/validate/index.ts";
 
 /** What the resolver and checks need from a config: its variables, plugins (for formatters) and defaults. */
 export interface VariablesConfig {
@@ -514,4 +514,9 @@ export function checkUses(config: VariablesConfig, uses: FoundUse[]): Issue[] {
 /** The formatting defaults from the config. */
 export function formatDefaults(config: VariablesConfig): { currency: string, timeZone?: string } {
   return { currency: config.formatting?.currency ?? "USD", ...(config.formatting?.timeZone ? { timeZone: config.formatting.timeZone } : {}) };
+}
+
+/** Whether a document's JSON could hold a variable: a token, a binding or a rich text node. A cheap check before walking it. */
+export function mightUseVariables(json: string): boolean {
+  return json.includes("{{") || json.includes("\"$var\"") || json.includes("\"kind\":\"var\"");
 }

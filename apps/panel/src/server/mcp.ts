@@ -5,7 +5,7 @@ import { apiBase, codeFor } from "./hub.ts";
 import { and, eq } from "drizzle-orm";
 import * as t from "./schema.ts";
 import { db, siteById, type Env, type SessionRow } from "./shared.ts";
-import { hubAccess, visibleSiteIds } from "./access.ts";
+import { hubAccess, visibleSiteIds } from "./access/index.ts";
 import { attachSite } from "./sites.ts";
 
 /**

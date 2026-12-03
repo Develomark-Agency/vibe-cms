@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { completeClaims, exchangeCode, identityOf, isAllowed, randomString, verifyIdToken } from "../oidc.ts";
 import { completeAuthorization } from "../oauth.ts";
-import { admitSignIn } from "../access.ts";
+import { admitSignIn } from "../access/index.ts";
 import * as t from "../schema.ts";
 import { beginLogin, cookie, db, LOGIN_COOKIE, oidcConfig, SESSION_COOKIE, SESSION_TTL, setCookie } from "../shared.ts";
 import type { AppContext, AppEnv } from "../context.ts";

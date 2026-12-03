@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { fetchDescriptor, PanelError, type PanelSite } from "vibe-cms/panel";
-import { applyTemplate, defaultTemplateId, grantAdder, requirePermission, type HubAccess } from "./access.ts";
+import { applyTemplate, defaultTemplateId, grantAdder, requirePermission, type HubAccess } from "./access/index.ts";
 import { apiBase, hubOrg } from "./hub.ts";
 import * as t from "./schema.ts";
 import { db, type Env } from "./shared.ts";

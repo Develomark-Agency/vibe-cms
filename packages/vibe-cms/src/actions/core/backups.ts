@@ -1,6 +1,6 @@
 import { z } from "zod";
-import * as snapshots from "../../handler/backups.ts";
-import { BACKUP_TABLE_NAMES, type BackupManifest, type BackupTable } from "../../handler/backups.ts";
+import * as snapshots from "../../handler/backups/index.ts";
+import { BACKUP_TABLE_NAMES, type BackupManifest, type BackupTable } from "../../handler/backups/index.ts";
 import { base, router } from "../define.ts";
 
 const backupTable = z.enum(BACKUP_TABLE_NAMES as [BackupTable, ...BackupTable[]]).describe("A table from `backups.manifest`'s `tables`");

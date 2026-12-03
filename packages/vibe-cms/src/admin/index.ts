@@ -4,7 +4,7 @@ import type { IconName } from "../icons.ts";
 import type { QueryClient } from "../query/index.ts";
 import type { AnySchema, DocumentData, JsonValue } from "../schema/types.ts";
 import type { DocumentMeta } from "../query/index.ts";
-import type { Issue } from "../schema/validate.ts";
+import type { Issue } from "../schema/validate/index.ts";
 import type { ActionClient } from "../actions/client.ts";
 import type { CoreActions } from "../actions/core.ts";
 
@@ -30,8 +30,8 @@ export interface FieldDescriptor {
   document: { type: string, id: string | null }
 }
 
-export type { Asset } from "../handler/engine.ts";
-import type { Asset } from "../handler/engine.ts";
+export type { Asset } from "../handler/engine/index.ts";
+import type { Asset } from "../handler/engine/index.ts";
 
 /** A document as listed by the editor API: its draft data plus ID and metadata. */
 export type DocumentSummary = DocumentData & { id: string, $meta: DocumentMeta };

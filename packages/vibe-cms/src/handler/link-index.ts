@@ -1,7 +1,8 @@
-import { sql, type SQL } from "drizzle-orm";
+import { or, sql, type SQL } from "drizzle-orm";
+import { documents } from "../db/schema.ts";
 import { getSchema, type AnyConfig } from "../config.ts";
 import type { LinkTarget, RefSchema } from "../schema/types.ts";
-import { findReferences, readTextLinks } from "../schema/validate.ts";
+import { findReferences, readTextLinks } from "../schema/validate/index.ts";
 import { all, getMeta } from "./db.ts";
 import type { D1, D1Statement, ExecutionContext } from "./platform.ts";
 
@@ -304,4 +305,16 @@ export class LinkIndex {
       });
     ctx.waitUntil(isolate.draining);
   }
+}
+
+/**
+ * Matches a document whose live copy or any branch references `id`. Uses `instr` rather than `LIKE`: D1 caps
+ * LIKE patterns at 50 bytes (so IDs of 47+ characters failed), and `instr` also keeps `%` and `_` literal.
+ */
+export function mentions(id: string): SQL {
+  const needle = `"${id}"`;
+  return or(
+    sql`instr(${documents.published}, ${needle}) > 0`,
+    sql`EXISTS (SELECT 1 FROM vibe_branches b WHERE b.id = ${documents.id} AND b.locale = ${documents.locale} AND instr(b.data, ${needle}) > 0)`
+  )!;
 }

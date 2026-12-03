@@ -3,8 +3,8 @@ import { createDb } from "../db/client.ts";
 import { oauthClients, oauthCodes, oauthGrants, oauthRequests } from "../db/schema.ts";
 import { OAuthServer, SCOPE_READ } from "../oauth/index.ts";
 import type { Session } from "../server/index.ts";
-import type { EngineState } from "./engine.ts";
-import { signInMode, standaloneSession, type Identity } from "./signin.ts";
+import type { EngineState } from "./engine/index.ts";
+import { signInMode, standaloneSession, type Identity } from "./signin/index.ts";
 
 export { codePage, corsPreflight } from "../oauth/index.ts";
 

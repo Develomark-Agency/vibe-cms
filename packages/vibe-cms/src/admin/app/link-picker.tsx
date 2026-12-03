@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { linkableTypes } from "../../config.ts";
 import { isExternalHref, isLinkValue, linkTarget, linkTypes, normalizeAnchor, withAnchor } from "../../links.ts";
 import type { LinkSchema, LinkTarget } from "../../schema/types.ts";
-import type { LinkDocument, LinkSection } from "../../handler/engine.ts";
+import type { LinkDocument, LinkSection } from "../../handler/engine/index.ts";
 import { hasSections } from "../../sections.ts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select.tsx";
 import { Button } from "../components/ui/button.tsx";

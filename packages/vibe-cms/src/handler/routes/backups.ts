@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { transferRoute } from "../backups.ts";
+import { transferRoute } from "../backups/index.ts";
 import { cors, type SiteEnv } from "../http.ts";
 
 /** Signed links from the backup actions; the signature stands in for a session. */

@@ -3,7 +3,7 @@ import { HttpError, type Action, type AnyConfig, type PluginGrants, type RoleRul
 import type { PluginPermission } from "../descriptor.ts";
 import { grantRank, grantValue, neededRank } from "../roles.ts";
 import type { Session } from "../server/index.ts";
-import type { EngineState } from "./engine.ts";
+import type { EngineState } from "./engine/index.ts";
 import { eq, lt } from "drizzle-orm";
 import { createDb } from "../db/client.ts";
 import { codes } from "../db/schema.ts";
@@ -246,7 +246,7 @@ function pluginSummary(access: Access, session: Session): PluginGrants {
 
 function allows(rules: RoleRules, { action, type, locale, scope }: Permit): boolean {
   if(rules.all) return true;
-  // Who may sign in, and as what: role managers too, limited to roles within their own (signin.ts).
+  // Who may sign in, and as what: role managers too, limited to roles within their own (signin/users.ts).
   if(scope === "users") return rules.manageRoles === true;
   if(scope === "site") return rules.siteSettings === true;
   if(scope === "activity") return rules.viewActivity === true;

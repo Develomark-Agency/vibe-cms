@@ -4,7 +4,7 @@ import { PanelError } from "vibe-cms/panel";
 import { migrate, type Env } from "./shared.ts";
 import { moveSites } from "./hub.ts";
 import { processBackups } from "./backups.ts";
-import { retryTemplates } from "./access.ts";
+import { retryTemplates } from "./access/index.ts";
 import { agents } from "./routes/agents.ts";
 import { api } from "./routes/api.ts";
 import { auth } from "./routes/auth.ts";

@@ -5,7 +5,7 @@ import { createRouter } from "./router.ts";
 import { readCookie } from "./http.ts";
 import { can, canPlugin, verifySession } from "./auth.ts";
 import { getOrCreateMeta, migrate, newId, sha256 } from "./db.ts";
-import { Engine, type EngineState, type SiteSettings } from "./engine.ts";
+import { Engine, type EngineState, type SiteSettings } from "./engine/index.ts";
 import type { D1, ExecutionContext, Fetcher, ImagesBinding, MessageBatch, R2, ScheduledEvent } from "./platform.ts";
 import { ImageHealth } from "./images.ts";
 import { SiteOrg, type OrgEnv } from "./org.ts";
@@ -13,18 +13,18 @@ import { wellKnownPaths } from "./oauth.ts";
 import { RoleStore } from "./roles.ts";
 import { RedirectStore } from "./redirects.ts";
 import { NoindexPages } from "./noindex.ts";
-import { announceClaim, announceSetup, signInConfig, type SignInEnv } from "./signin.ts";
+import { announceClaim, announceSetup, signInConfig, type SignInEnv } from "./signin/index.ts";
 import type { EmailSender } from "./email.ts";
 import { PluginHost } from "./plugins.ts";
 import { environmentOf, PRODUCTION, robotsResponse, withNoindex, type EnvironmentEnv } from "./environment.ts";
-import { decoratePreview, PICK_HEADER, PREVIEW_COOKIE, PREVIEW_TTL, previewCookie, previewScope, recordSources, wantsPreview, type PreviewScope } from "./preview.ts";
+import { decoratePreview, PICK_HEADER, PREVIEW_COOKIE, PREVIEW_TTL, previewCookie, previewScope, recordSources, wantsPreview, type PreviewScope } from "./preview/index.ts";
 
 export type * from "./platform.ts";
 export type { EmailMessage, EmailSender } from "./email.ts";
 /** The page a headless CLI login lands on, showing the code to paste. The hub serves it too. */
 export { codePage as oauthCodePage } from "../oauth/index.ts";
-export { Engine, type SiteSettings, type SiteSettingsPatch } from "./engine.ts";
-export { isPreview } from "./preview.ts";
+export { Engine, type SiteSettings, type SiteSettingsPatch } from "./engine/index.ts";
+export { isPreview } from "./preview/index.ts";
 
 export interface CoreBindings {
   /** D1 database holding content, versions and the media library index. */

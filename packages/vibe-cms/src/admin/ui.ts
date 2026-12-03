@@ -19,7 +19,7 @@ export * from "./components/ui/dropdown-menu.tsx";
 export * from "./components/ui/toggle-group.tsx";
 export { Toggle } from "./components/ui/toggle.tsx";
 export { cn } from "./lib/utils.ts";
-export { MediaLibraryDialog, AssetPreview, AssetThumb } from "./app/pickers.tsx";
+export { MediaLibraryDialog, AssetPreview, AssetThumb } from "./app/pickers/index.tsx";
 export * from "./components/ui/command.tsx";
 export { Kbd } from "./components/ui/kbd.tsx";
 export { LinkSearch, LinkSummary, LinkSectionInput, OpenLinkButton, type LinkPick } from "./app/link-picker.tsx";

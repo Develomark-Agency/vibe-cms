@@ -2,7 +2,7 @@ import type { PanelReview } from "vibe-cms/panel";
 import * as t from "./schema.ts";
 import { apiBase, userToken } from "./hub.ts";
 import { db, type Env, type SessionRow } from "./shared.ts";
-import { hubAccess, visibleSiteIds } from "./access.ts";
+import { hubAccess, visibleSiteIds } from "./access/index.ts";
 
 /** How long to wait for one site before listing it as unreachable. */
 const SITE_TIMEOUT = 8000;

@@ -1,7 +1,7 @@
 import type { AnySchema, ArraySchema, AssetSchema, LiteralSchema, ObjectSchema, OptionalSchema, RecordSchema, TextSchema, UnionSchema } from "./schema/types.ts";
 import { isAnchor, normalizeAnchor } from "./links.ts";
 import { applies } from "./schema/conditions.ts";
-import { isBinding, isRecord, pickUnionOption, type Issue, type Path } from "./schema/validate.ts";
+import { isBinding, isRecord, pickUnionOption, type Issue, type Path } from "./schema/validate/index.ts";
 
 // Section IDs: blocks declared with `defineBlock({ anchor })` get an optional Section ID field, and the
 // block's ID is what's typed there or the block's default. Shared by the engine, the editor and site code.

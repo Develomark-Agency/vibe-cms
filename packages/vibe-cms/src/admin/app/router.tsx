@@ -54,7 +54,7 @@ function stripBasename(pathname: string): string {
 
 /**
  * React Router's <ScrollRestoration> restores the window's scroll; the editor scrolls inside
- * `[data-scroll-root]` (main.tsx), so positions are kept here, by location key.
+ * `[data-scroll-root]` (main/layout.tsx), so positions are kept here, by location key.
  */
 const SCROLL_KEY = "vibe-admin:scroll";
 const scrolls = new Map<string, number>(readScrolls());

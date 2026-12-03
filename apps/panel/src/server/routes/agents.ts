@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { eq } from "drizzle-orm";
 import { PanelError } from "vibe-cms/panel";
 import { handleMcp, siteToken } from "../mcp.ts";
-import { canSeeSite, hubAccess, visibleSiteIds } from "../access.ts";
+import { canSeeSite, hubAccess, visibleSiteIds } from "../access/index.ts";
 import { attachSite } from "../sites.ts";
 import {
   authorize,

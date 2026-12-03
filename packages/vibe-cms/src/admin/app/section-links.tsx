@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { LinkIcon } from "lucide-react";
 import { useContext, useMemo, type ReactNode } from "react";
-import type { IncomingLink } from "../../handler/engine.ts";
+import type { IncomingLink } from "../../handler/engine/index.ts";
 import type { DocumentData, ObjectSchema } from "../../schema/types.ts";
-import type { Path } from "../../schema/validate.ts";
+import type { Path } from "../../schema/validate/index.ts";
 import { findSections, hasSections, type Section } from "../../sections.ts";
 import { sharedContext, useAdmin } from "./context.tsx";
 import { Link } from "./router.tsx";
@@ -13,7 +13,7 @@ import { Link } from "./router.tsx";
  * longer find it, at the top of the form and under the Section ID field of a block whose ID changed.
  */
 
-interface SectionLinks {
+export interface SectionLinks {
   /** Links from other documents to this one that name a section. */
   links: IncomingLink[],
   /** The section IDs the form has now. */

@@ -3,7 +3,7 @@ import { applies } from "../../schema/conditions.ts";
 import { FileTextIcon, ImageIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { TrashDetail, TrashItem } from "../../handler/engine.ts";
+import type { TrashDetail, TrashItem } from "../../handler/engine/index.ts";
 import type { Asset } from "../index.ts";
 import {
   AlertDialog,
@@ -25,9 +25,9 @@ import { cn } from "../lib/utils.ts";
 import { ApiError, requestBlob } from "./client.ts";
 import { collectionLabel, collectionSchema, displayUser, formatDate, formatRelative, localeName, useAdmin } from "./context.tsx";
 import { Delayed, useArrival } from "./delayed.tsx";
-import { Field, FormValueContext } from "./fields.tsx";
+import { Field, FormValueContext } from "./fields/index.tsx";
 import { staggerIndex } from "./pages.tsx";
-import { AssetPreview, describeAsset } from "./pickers.tsx";
+import { AssetPreview, describeAsset } from "./pickers/index.tsx";
 import { Page, PageHeader } from "./page.tsx";
 import { navigate } from "./router.tsx";
 import { RetentionButton } from "./retention.tsx";

@@ -82,3 +82,8 @@ export function documentLink(type: string, id: string, anchor?: string): { to: L
   const normalized = normalizeAnchor(anchor);
   return { to: { type, id }, ...(normalized ? { anchor: normalized } : {}) };
 }
+
+/** A link target as a map key. */
+export function targetKey(target: LinkTarget): string {
+  return `${target.type}/${target.id}`;
+}

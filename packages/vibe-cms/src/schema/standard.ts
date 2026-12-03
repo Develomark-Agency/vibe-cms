@@ -15,7 +15,7 @@ import type {
   TextSchema,
   UnionSchema
 } from "./types.ts";
-import { formats, validate } from "./validate.ts";
+import { formats, validate } from "./validate/index.ts";
 import { conditionOf, describeCondition } from "./conditions.ts";
 
 // The Standard Schema and Standard JSON Schema interfaces (https://standardschema.dev), copied as the spec suggests.

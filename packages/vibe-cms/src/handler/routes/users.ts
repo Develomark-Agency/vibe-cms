@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { invite, listUsers, removeUser, signInMode, updateUser } from "../signin.ts";
+import { invite, listUsers, removeUser, signInMode, updateUser } from "../signin/index.ts";
 import { require } from "../auth.ts";
 import { fullRoleManager, outOfReach } from "../roles.ts";
 import { audited } from "../activity.ts";
