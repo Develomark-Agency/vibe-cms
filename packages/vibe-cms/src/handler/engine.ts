@@ -310,6 +310,14 @@ function linkSections(schema: ObjectSchema, working: DocumentData | null, live: 
   }));
 }
 
+/** The document a link field or a rich text link node points at, whose sections its `anchor` names; null for other references. */
+function sectionTarget(found: FoundReference): LinkTarget | null {
+  if(found.kind === "link") return found.value as LinkTarget;
+  if(found.kind !== "ref" || !found.node) return null;
+  const to = (found.schema as RefSchema).to;
+  return to ? { type: to, id: found.value as string } : found.value as LinkTarget;
+}
+
 /** A link target as a map key. */
 function targetKey(target: LinkTarget): string {
   return `${target.type}/${target.id}`;
@@ -1453,7 +1461,8 @@ export class Engine {
       if(!actual) issues.push({ path: ref.path, message: "Referenced document does not exist" });
       else if(expected && actual !== expected) issues.push({ path: ref.path, message: `Must reference a ${expected}` });
     }
-    issues.push(...await this.checkLinkSections(found.filter(f => f.kind === "link" && f.anchor && types.get((f.value as LinkTarget).id) === (f.value as LinkTarget).type), self, self ? sectionIds(schema, value) : undefined));
+    const sectionLinks = found.filter(f => f.anchor && sectionTarget(f) && types.get(sectionTarget(f)!.id) === sectionTarget(f)!.type);
+    issues.push(...await this.checkLinkSections(sectionLinks, self, self ? sectionIds(schema, value) : undefined));
     const assets = found.filter(f => f.kind === "asset");
     const rows = new Map<string, AssetRow>();
     for(const chunk of chunks([...new Set(assets.map(a => (a.value as { asset: string }).asset))])) {
@@ -1501,13 +1510,13 @@ export class Engine {
    * doesn't stop unrelated edits saving; the editor warns about those links instead.
    */
   private async checkLinkSections(links: FoundReference[], self?: string, own?: Set<string>): Promise<Issue[]> {
-    const checked = links.filter(link => hasSections(getSchema(this.config, (link.value as LinkTarget).type)));
+    const checked = links.filter(link => hasSections(getSchema(this.config, sectionTarget(link)!.type)));
     if(!checked.length) return [];
-    const sections = await this.sectionsAnywhere(checked.map(link => link.value as LinkTarget));
+    const sections = await this.sectionsAnywhere(checked.map(link => sectionTarget(link)!));
     let kept: Set<string> | undefined;
     const issues: Issue[] = [];
     for(const link of checked) {
-      const target = link.value as LinkTarget;
+      const target = sectionTarget(link)!;
       const ids = sections.get(targetKey(target)) ?? new Set<string>();
       // A link to a section of the page it's on can name a section added in this same edit.
       if(target.id === self) for(const id of own ?? []) ids.add(id);
@@ -1575,7 +1584,8 @@ export class Engine {
       if(!row.data || !(row.type in this.config.schemas)) continue;
       const schema = getSchema(this.config, row.type);
       for(const found of findReferences(schema, parseCopy(schema, row.data))) {
-        if(found.kind === "link" && found.anchor) out.add(`${targetKey(found.value as LinkTarget)}#${found.anchor}`);
+        const target = sectionTarget(found);
+        if(target && found.anchor) out.add(`${targetKey(target)}#${found.anchor}`);
       }
     }
     return out;

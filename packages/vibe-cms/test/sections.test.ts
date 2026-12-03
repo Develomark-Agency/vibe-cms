@@ -5,6 +5,7 @@ import { defineConfig, serializeConfig } from "../src/config.ts";
 import { createHandler } from "../src/handler/index.ts";
 import { findPage } from "../src/blocks/index.ts";
 import v, { link, validate, type InferOutput } from "../src/schema/index.ts";
+import { richText } from "../src/rich-text/index.ts";
 import { findSections, hasSections, labelAt, resolveSections, sectionIssues } from "../src/sections.ts";
 import { createD1, createR2 } from "./helpers.ts";
 
@@ -156,7 +157,8 @@ const config = defineConfig({
       singleton: true,
       schema: v.object({
         cta: v.optional(link({ external: true })),
-        more: v.optional(link())
+        more: v.optional(link()),
+        body: v.optional(richText())
       })
     }
   }
@@ -293,6 +295,47 @@ describe("links to sections", () => {
     // A new link to it is refused.
     const added = await t.action("documents.update", { type: "settings", id: "settings", data: { cta: { to: { type: "page", id: page }, anchor: "faq" }, more: { to: { type: "page", id: page }, anchor: "gone" } } });
     expect(added.body.issues).toEqual([expect.objectContaining({ path: ["more", "anchor"] })]);
+  });
+
+  // A paragraph whose second child is a rich text link node to `id`.
+  function prose(id: string, anchor?: string) {
+    return [{ kind: "p", children: [{ kind: "text", text: "See " }, { kind: "link", to: { type: "page", id }, ...(anchor ? { anchor } : {}), children: [{ kind: "text", text: "this" }] }] }];
+  }
+
+  test("rich text links are checked like link fields", async () => {
+    const page = await create("page", packing);
+    const save = (body: unknown, publish = true) => t.action("documents.update", { type: "settings", id: "settings", data: { body }, publish });
+    expect((await save(prose(page, "estimate"))).status).toBe(200);
+    expect((await save(prose(page))).status).toBe(200);
+    const bad = await save(prose(page, "no-such-section"));
+    expect(bad.status).toBe(422);
+    expect(bad.body.data.issues).toEqual([{ path: ["body", 0, "children", 1, "anchor"], message: "That page has no section #no-such-section. Its sections: #estimate, #faq, #reviews" }]);
+    // As a draft it saves with the same issue.
+    expect((await save(prose(page, "no-such-section"), false)).body.issues).toEqual([expect.objectContaining({ path: ["body", 0, "children", 1, "anchor"] })]);
+    // A section only in unpublished changes counts.
+    await update("page", page, { ...packing, blocks: [...packing.blocks, { type: "reviews", anchor: "pricing" }] }, false);
+    expect((await save(prose(page, "pricing"), false)).body.issues).toEqual([]);
+  });
+
+  test("a rich text link's section ID stays accepted after it's renamed", async () => {
+    const page = await create("page", packing);
+    const save = (data: Record<string, unknown>) => t.action("documents.update", { type: "settings", id: "settings", data, publish: true });
+    await save({ body: prose(page, "faq") });
+    await update("page", page, { ...packing, blocks: packing.blocks.map(b => (b.type === "faq" ? { ...b, anchor: "questions" } : b)) });
+    // The same link survives an unrelated edit; a new one to a missing section doesn't.
+    expect((await save({ body: prose(page, "faq"), more: { to: { type: "page", id: page } } })).status).toBe(200);
+    const added = await save({ body: prose(page, "faq").concat(prose(page, "gone")) });
+    expect(added.body.data.issues).toEqual([expect.objectContaining({ path: ["body", 1, "children", 1, "anchor"] })]);
+  });
+
+  test("publishing a page that drops a section a rich text link names warns", async () => {
+    const page = await create("page", packing);
+    await t.action("documents.update", { type: "settings", id: "settings", data: { body: prose(page, "faq") }, publish: true });
+    const incoming = await t.action("links.incoming", { type: "page", id: page, anchored: true });
+    expect(incoming.body.links).toEqual([expect.objectContaining({ path: ["body", 0, "children", 1], anchor: "faq", live: true })]);
+    await update("page", page, { ...packing, blocks: packing.blocks.map(b => (b.type === "faq" ? { ...b, anchor: "questions" } : b)) }, false);
+    const dry = await t.action("documents.publish", { type: "page", id: page, dryRun: true });
+    expect(dry.body.warnings).toEqual([expect.stringContaining("no longer has a section #faq")]);
   });
 
   test("links.describe lists sections; links.incoming lists links with their sections", async () => {
