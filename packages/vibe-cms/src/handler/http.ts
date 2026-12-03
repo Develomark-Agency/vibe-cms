@@ -5,7 +5,7 @@ import type { Session } from "../server/index.ts";
 import { errorBody, statusForCode, type ActionError } from "../actions/errors.ts";
 import { grantSession } from "./oauth.ts";
 import { sessionFromHubToken, verifySession } from "./auth.ts";
-import type { Engine, EngineState } from "./engine.ts";
+import type { Engine, EngineState } from "./engine/index.ts";
 import type { ExecutionContext, Fetcher } from "./platform.ts";
 
 /** What the router is handed with each request, as Hono's `env`. */

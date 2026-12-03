@@ -3,7 +3,7 @@ import { HttpError, type Action, type AnyConfig, type PluginGrants, type RoleRul
 import type { PluginPermission } from "../descriptor.ts";
 import { grantRank, grantValue, neededRank } from "../roles.ts";
 import type { Session } from "../server/index.ts";
-import type { EngineState } from "./engine.ts";
+import type { EngineState } from "./engine/index.ts";
 import { eq, lt } from "drizzle-orm";
 import { createDb } from "../db/client.ts";
 import { codes } from "../db/schema.ts";

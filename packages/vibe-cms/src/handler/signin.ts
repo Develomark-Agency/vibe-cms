@@ -18,7 +18,7 @@ import { createDb } from "../db/client.ts";
 import { challenges, invites, meta, passkeys, signins, users } from "../db/schema.ts";
 import { getMeta, newId, sha256 } from "./db.ts";
 import { activityRow, recordActivity } from "./activity.ts";
-import type { EngineState } from "./engine.ts";
+import type { EngineState } from "./engine/index.ts";
 
 /**
  * Sign-in for a site that doesn't belong to an org (no `VIBE_ORG`). With `OIDC_ISSUER`,

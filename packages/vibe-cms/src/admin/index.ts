@@ -30,8 +30,8 @@ export interface FieldDescriptor {
   document: { type: string, id: string | null }
 }
 
-export type { Asset } from "../handler/engine.ts";
-import type { Asset } from "../handler/engine.ts";
+export type { Asset } from "../handler/engine/index.ts";
+import type { Asset } from "../handler/engine/index.ts";
 
 /** A document as listed by the editor API: its draft data plus ID and metadata. */
 export type DocumentSummary = DocumentData & { id: string, $meta: DocumentMeta };

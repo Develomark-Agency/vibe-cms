@@ -5,7 +5,7 @@ import { fromHttpError } from "../actions/define.ts";
 import { errorBody, isActionError } from "../actions/errors.ts";
 import { announceClaim, announceSetup } from "./signin.ts";
 import { activityFromRequest } from "./activity.ts";
-import { Engine } from "./engine.ts";
+import { Engine } from "./engine/index.ts";
 import { errorResponse, json, readSession, type SiteEnv } from "./http.ts";
 import { actions } from "./routes/actions.ts";
 import { admin } from "./routes/admin.ts";

@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { assignKeys, deepEqual, diff, getAt, type Change, type Detail, type Segment } from "../../changes/index.ts";
-import type { BranchChanges } from "../../handler/engine.ts";
+import type { BranchChanges } from "../../handler/engine/index.ts";
 import type { Via } from "../../handler/activity.ts";
 import type { Path } from "../../schema/validate.ts";
 import type { ObjectSchema } from "../../schema/types.ts";

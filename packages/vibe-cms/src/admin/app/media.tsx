@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createContext, useContext, useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
-import type { MediaFolder } from "../../handler/engine.ts";
+import type { MediaFolder } from "../../handler/engine/index.ts";
 import type { Asset } from "../index.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Checkbox } from "../components/ui/checkbox.tsx";

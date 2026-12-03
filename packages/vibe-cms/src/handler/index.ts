@@ -5,7 +5,7 @@ import { createRouter } from "./router.ts";
 import { readCookie } from "./http.ts";
 import { can, canPlugin, verifySession } from "./auth.ts";
 import { getOrCreateMeta, migrate, newId, sha256 } from "./db.ts";
-import { Engine, type EngineState, type SiteSettings } from "./engine.ts";
+import { Engine, type EngineState, type SiteSettings } from "./engine/index.ts";
 import type { D1, ExecutionContext, Fetcher, ImagesBinding, MessageBatch, R2, ScheduledEvent } from "./platform.ts";
 import { ImageHealth } from "./images.ts";
 import { SiteOrg, type OrgEnv } from "./org.ts";
@@ -23,7 +23,7 @@ export type * from "./platform.ts";
 export type { EmailMessage, EmailSender } from "./email.ts";
 /** The page a headless CLI login lands on, showing the code to paste. The hub serves it too. */
 export { codePage as oauthCodePage } from "../oauth/index.ts";
-export { Engine, type SiteSettings, type SiteSettingsPatch } from "./engine.ts";
+export { Engine, type SiteSettings, type SiteSettingsPatch } from "./engine/index.ts";
 export { isPreview } from "./preview.ts";
 
 export interface CoreBindings {

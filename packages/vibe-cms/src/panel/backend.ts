@@ -1,6 +1,6 @@
 import type { RoleRules } from "../config.ts";
 import type { SiteWarning } from "../handler/images.ts";
-import type { PendingDocument } from "../handler/engine.ts";
+import type { PendingDocument } from "../handler/engine/index.ts";
 import { isSameZoneBlock, sameZoneAdvice } from "../org/index.ts";
 
 /** A site as the panel knows it: from its `/.well-known/vibe-cms` descriptor. */

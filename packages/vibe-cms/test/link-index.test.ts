@@ -3,7 +3,7 @@ import { defineBlock, pageSchema } from "../src/blocks/index.ts";
 import { defineConfig } from "../src/config.ts";
 import { createCode } from "../src/handler/auth.ts";
 import { createHandler } from "../src/handler/index.ts";
-import { Engine } from "../src/handler/engine.ts";
+import { Engine } from "../src/handler/engine/index.ts";
 import { branchCopy, LinkIndex, linksIn, LIVE_COPY } from "../src/handler/link-index.ts";
 import { richText } from "../src/rich-text/index.ts";
 import { image } from "../src/media/index.ts";

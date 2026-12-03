@@ -3,7 +3,7 @@ import { z } from "zod";
 import { base, defineAction, listActions, router, runAction } from "../src/actions/define.ts";
 import { inputJsonSchema } from "../src/actions/describe.ts";
 import { isActionError } from "../src/actions/errors.ts";
-import { Engine, type EngineState } from "../src/handler/engine.ts";
+import { Engine, type EngineState } from "../src/handler/engine/index.ts";
 import type { Session } from "../src/server/index.ts";
 
 const state = { roles: { map: { editor: { post: ["read", "write"] }, ops: { site: undefined, siteSettings: true } } } } as unknown as EngineState;

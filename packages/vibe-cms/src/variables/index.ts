@@ -515,3 +515,8 @@ export function checkUses(config: VariablesConfig, uses: FoundUse[]): Issue[] {
 export function formatDefaults(config: VariablesConfig): { currency: string, timeZone?: string } {
   return { currency: config.formatting?.currency ?? "USD", ...(config.formatting?.timeZone ? { timeZone: config.formatting.timeZone } : {}) };
 }
+
+/** Whether a document's JSON could hold a variable: a token, a binding or a rich text node. A cheap check before walking it. */
+export function mightUseVariables(json: string): boolean {
+  return json.includes("{{") || json.includes("\"$var\"") || json.includes("\"kind\":\"var\"");
+}

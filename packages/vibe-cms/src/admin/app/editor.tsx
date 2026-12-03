@@ -24,7 +24,7 @@ import { toast } from "sonner";
 import { emptyValue, validate, type Issue } from "../../schema/validate.ts";
 import { changedBlocks, deepEqual } from "../../changes/index.ts";
 import type { DocumentData } from "../../schema/types.ts";
-import type { DocumentState } from "../../handler/engine.ts";
+import type { DocumentState } from "../../handler/engine/index.ts";
 import type { DocumentSlotProps } from "../index.ts";
 import {
   AlertDialog,

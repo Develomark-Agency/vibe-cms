@@ -5,7 +5,7 @@ import { count, eq, inArray } from "drizzle-orm";
 import { createDb } from "../db/client.ts";
 import { documents as documentsTable, meta } from "../db/schema.ts";
 import { all, first, getMeta, newId, run, searchRebuild, sha256 } from "./db.ts";
-import type { Engine } from "./engine.ts";
+import type { Engine } from "./engine/index.ts";
 import { resetStatements } from "./link-index.ts";
 import type { D1, D1Statement, R2 } from "./platform.ts";
 

@@ -3,7 +3,7 @@ import { pagesType, type AnyConfig, type Collection, type CollectionSettings } f
 import type { ObjectSchema } from "../../schema/types.ts";
 import type { AdminClient, AdminPlugin } from "../index.ts";
 import type { DocumentData } from "../../schema/types.ts";
-import type { SiteSettings } from "../../handler/engine.ts";
+import type { SiteSettings } from "../../handler/engine/index.ts";
 import type { SessionState, SiteInfo } from "./client.ts";
 import { titleField } from "../../title.ts";
 import { VARIABLES_TYPE } from "../../variables/schema.ts";

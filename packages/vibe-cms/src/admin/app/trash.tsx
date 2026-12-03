@@ -3,7 +3,7 @@ import { applies } from "../../schema/conditions.ts";
 import { FileTextIcon, ImageIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { TrashDetail, TrashItem } from "../../handler/engine.ts";
+import type { TrashDetail, TrashItem } from "../../handler/engine/index.ts";
 import type { Asset } from "../index.ts";
 import {
   AlertDialog,

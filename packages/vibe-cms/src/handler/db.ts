@@ -220,3 +220,12 @@ export async function sha256(input: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
 }
+
+/** D1 caps bound parameters per statement at 100. */
+export const MAX_PARAMS = 90;
+
+export function chunks<T>(items: T[], size = MAX_PARAMS): T[][] {
+  const out: T[][] = [];
+  for(let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}

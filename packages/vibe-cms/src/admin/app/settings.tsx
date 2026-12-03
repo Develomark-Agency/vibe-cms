@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, ImageIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import type { SiteSettings, SiteSettingsPatch } from "../../handler/engine.ts";
+import type { SiteSettings, SiteSettingsPatch } from "../../handler/engine/index.ts";
 import { SiteMark } from "../components/site-mark.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Input } from "../components/ui/input.tsx";

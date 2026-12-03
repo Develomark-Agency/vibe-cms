@@ -23,7 +23,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAt, type CheckedChange } from "../../changes/index.ts";
 import { isLongText, plainText, textDiff, trimDiff } from "../../changes/text.ts";
-import type { BranchChanges, DocumentState } from "../../handler/engine.ts";
+import type { BranchChanges, DocumentState } from "../../handler/engine/index.ts";
 import type { Via } from "../../handler/activity.ts";
 import { Button } from "../components/ui/button.tsx";
 import { Checkbox } from "../components/ui/checkbox.tsx";

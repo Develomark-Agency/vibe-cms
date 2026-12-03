@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { pageSchema } from "../src/blocks/index.ts";
 import { defineConfig, linkableTypes, serializeConfig } from "../src/config.ts";
 import { createHandler } from "../src/handler/index.ts";
-import { matchTemplate } from "../src/handler/engine.ts";
+import { matchTemplate } from "../src/handler/engine/index.ts";
 import { isExternalHref, isLinkNode, normalizeAnchor, outputHref, withAnchor } from "../src/links.ts";
 import { richText, renderRichText, type RichTextOutput } from "../src/rich-text/index.ts";
 import { link as linkNode } from "../src/rich-text/schema.ts";

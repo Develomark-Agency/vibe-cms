@@ -1,4 +1,4 @@
-import type { SiteSettings } from "../../handler/engine.ts";
+import type { SiteSettings } from "../../handler/engine/index.ts";
 import { read, setToken, siteApi, type SessionState, type SiteInfo } from "./client.ts";
 import { getTheme, isTheme, setTheme, subscribeTheme, type Theme } from "./theme.ts";
 
