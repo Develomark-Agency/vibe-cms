@@ -7,7 +7,10 @@ import { getTheme, isTheme, setTheme, subscribeTheme, type Theme } from "./theme
  * origin; the panel frames it and hands over one-time codes.
  */
 export type PanelMessage =
-  | { type: "vibe:code", code: string }
+  /** `base` is where the panel shows this site (`/s/<id>`), so the editor can build links that work in a new tab. */
+  | { type: "vibe:code", code: string, base?: string }
+  /** The same, for editors that need no code (development), sent when the editor is ready. */
+  | { type: "vibe:base", base: string }
   | { type: "vibe:navigate", path: string }
   /** The panel's theme, and its accent for sites that don't set their own. */
   | { type: "vibe:appearance", theme: Theme, accent: string | null }
@@ -50,6 +53,27 @@ const accentListeners = new Set<() => void>();
 const hubWaiters = new Map<number, { resolve(result: unknown): void, reject(error: Error): void }>();
 let hubCalls = 0;
 let panelAccent: string | null = null;
+/** Where the panel shows this site, with its origin: the editor's links point there so a new tab opens the panel, not the bare editor. */
+let panelBase: string | null = null;
+const baseListeners = new Set<() => void>();
+
+function setPanelBase(origin: string, base: unknown) {
+  // A path on the panel's own origin: nothing else is ever linked to.
+  const next = typeof base === "string" && /^\/(?!\/)[^\s?#]*$/.test(base) && origin !== "null" && origin !== "*" ? `${origin}${base.replace(/\/$/, "")}` : null;
+  if(next === panelBase) return;
+  panelBase = next;
+  baseListeners.forEach(listener => listener());
+}
+
+/** The panel's URL for this site (`https://panel.example/s/site_1`) when framed by one; otherwise null. */
+export function getPanelBase(): string | null {
+  return panelBase;
+}
+
+export function subscribePanelBase(listener: () => void): () => void {
+  baseListeners.add(listener);
+  return () => baseListeners.delete(listener);
+}
 
 if(embedded) {
   window.addEventListener("message", event => {
@@ -57,6 +81,7 @@ if(embedded) {
     const message = event.data as PanelMessage;
     if(message?.type === "vibe:code" && typeof message.code === "string") {
       panelOrigin = event.origin;
+      setPanelBase(event.origin, message.base);
       codeWaiters.splice(0).forEach(resolve => resolve(message.code));
     }
     if(message?.type === "vibe:hubResult" && event.origin === panelOrigin) {
@@ -65,6 +90,7 @@ if(embedded) {
       if(message.ok) waiter?.resolve(message.result);
       else waiter?.reject(new Error(message.error));
     }
+    if(message?.type === "vibe:base" && (event.origin === panelOrigin || panelOrigin === "*")) setPanelBase(event.origin, message.base);
     if(message?.type === "vibe:navigate" && typeof message.path === "string" && (event.origin === panelOrigin || panelOrigin === "*")) {
       navigateListeners.forEach(listener => listener(message.path));
     }

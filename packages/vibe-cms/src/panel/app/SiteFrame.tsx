@@ -62,6 +62,8 @@ export function SiteFrame({ backend, branding, site, initialPath, onShortcut }: 
   function post(message: PanelMessage) {
     frame.current?.contentWindow?.postMessage(message, origin);
   }
+  // Where the panel shows this site: the editor builds its links from it, so a new tab opens the panel.
+  const base = `/s/${encodeURIComponent(site.id)}`;
   function sendAppearance() {
     post({ type: "vibe:appearance", theme: getTheme(), accent: branding.accent });
   }
@@ -120,6 +122,7 @@ export function SiteFrame({ backend, branding, site, initialPath, onShortcut }: 
       switch(message?.type) {
         case "vibe:ready":
           sendAppearance();
+          post({ type: "vibe:base", base });
           setState("ready");
           break;
         case "vibe:painted":
@@ -140,7 +143,7 @@ export function SiteFrame({ backend, branding, site, initialPath, onShortcut }: 
           try {
             // Codes are only ever minted for, and sent to, the framed site.
             const code = await backend.codeFor(site.id);
-            if(code) post({ type: "vibe:code", code });
+            if(code) post({ type: "vibe:code", code, base });
           } catch (e) {
             setError((e as Error).message);
             setState(e instanceof PanelError && e.status === 403 ? "denied" : "unreachable");
@@ -148,7 +151,7 @@ export function SiteFrame({ backend, branding, site, initialPath, onShortcut }: 
           break;
         case "vibe:navigated":
           if(typeof message.path === "string" && message.path.startsWith("/")) {
-            history.replaceState(null, "", `/s/${encodeURIComponent(site.id)}${message.path}`);
+            history.replaceState(null, "", `${base}${message.path}`);
           }
           break;
         case "vibe:title":

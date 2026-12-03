@@ -1,14 +1,16 @@
-import { useEffect, useLayoutEffect, useMemo, type ComponentProps } from "react";
+import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore, type ComponentProps } from "react";
 import {
   createBrowserRouter,
   Link as RouterLink,
   matchPath,
   useBlocker,
+  useHref,
+  useLinkClickHandler,
   useLocation as useRouterLocation,
   useParams as useRouterParams,
   type RouteObject
 } from "react-router";
-import { onPanelNavigate, postToPanel } from "./session.ts";
+import { getPanelBase, onPanelNavigate, postToPanel, subscribePanelBase } from "./session.ts";
 
 /**
  * The editor's routing runs on React Router (data mode): history, matching, params, links,
@@ -254,9 +256,35 @@ export function navigate(to: string, options: { replace?: boolean } = {}) {
   void router?.navigate(target, { replace: options.replace, viewTransition: changesPage(target) });
 }
 
-export function Link({ to, ...props }: Omit<ComponentProps<typeof RouterLink>, "to"> & { to: string }) {
+export function Link({ to, ...props }: Omit<ComponentProps<typeof RouterLink>, "to" | "reloadDocument"> & { to: string }) {
   const { pathname } = useRouterLocation();
-  return <RouterLink to={to} viewTransition={(to.split(/[?#]/)[0] || "/") !== pathname} {...props} />;
+  const viewTransition = (to.split(/[?#]/)[0] || "/") !== pathname;
+  const panelBase = useSyncExternalStore(subscribePanelBase, getPanelBase);
+  if(panelBase) return <PanelLink to={to} panelBase={panelBase} viewTransition={viewTransition} {...props} />;
+  return <RouterLink to={to} viewTransition={viewTransition} {...props} />;
+}
+
+/**
+ * A link in an editor the panel frames. Its href is the panel's URL for the page, because the frame's
+ * own URL is the bare site: "open in new tab" and "copy link" then land in the panel, signed in.
+ * Plain clicks still go through the router inside the frame.
+ */
+function PanelLink({ to, panelBase, viewTransition, onClick, preventScrollReset, relative, replace, state, target, ...props }: Omit<ComponentProps<typeof RouterLink>, "to" | "reloadDocument"> & { to: string, panelBase: string }) {
+  const local = useHref(to, { relative });
+  const handleClick = useLinkClickHandler(to, { replace, state, target, preventScrollReset, relative, viewTransition });
+  const base = router?.basename ?? "/";
+  const path = base !== "/" && local.startsWith(base) ? local.slice(base.length) || "/" : local;
+  return (
+    <a
+      {...props}
+      href={`${panelBase}${path.startsWith("/") ? path : `/${path}`}`}
+      target={target}
+      onClick={event => {
+        onClick?.(event);
+        if(!event.defaultPrevented) handleClick(event);
+      }}
+    />
+  );
 }
 
 // --- Hooks --------------------------------------------------------------------------
