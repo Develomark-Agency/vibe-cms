@@ -154,22 +154,24 @@ function checkBindings(config: AnyConfig, bindings: Record<string, unknown>) {
 export function createHandler<C extends AnyConfig, E = any>(config: C, options: HandlerOptions<C, E>): VibeHandler<C, E> {
   const prefix = (config.prefix ?? "/_vibe").replace(/\/$/, "");
   const dev = options.dev ?? readDevFlag();
-  const states = new WeakMap<object, Promise<EngineState>>();
+  // Finished states only, never an init still running. On Workers a promise settles only in the request
+  // that created it: a request awaiting another request's init fails once that request ends.
+  const states = new WeakMap<object, EngineState>();
   // Each collection's schema, for telling which collection an expanded reference in a preview's results is from.
   const schemas = Object.fromEntries(Object.entries(config.schemas).map(([name, collection]) => [name, collectionInfo(collection as CollectionMarker).schema]));
-  const schemaHash = sha256(JSON.stringify(serializeConfig(config).schemas)).then(h => h.slice(0, 16));
   // The site's own fetch handler, once `vibe(handlers)` wraps it: lets the CMS read the site's pages in-process.
   let siteHandler: WorkerHandlers<E>["fetch"];
 
-  function state(env: E): Promise<EngineState> {
+  /** The isolate's state. Until one is cached, each request runs its own init; the first to finish is kept. */
+  async function state(env: E): Promise<EngineState> {
     const key = (env ?? {}) as object;
-    let promise = states.get(key);
-    if(!promise) {
-      promise = init(env);
-      promise.catch(() => states.delete(key));
-      states.set(key, promise);
-    }
-    return promise;
+    const cached = states.get(key);
+    if(cached) return cached;
+    const fresh = await init(env);
+    const first = states.get(key);
+    if(first) return first;
+    states.set(key, fresh);
+    return fresh;
   }
 
   async function init(env: E): Promise<EngineState> {
@@ -184,7 +186,7 @@ export function createHandler<C extends AnyConfig, E = any>(config: C, options: 
       storage: bindings.storage,
       images: bindings.images,
       imageHealth: new ImageHealth(bindings.db, bindings.images),
-      schemaHash: await schemaHash,
+      schemaHash: (await sha256(JSON.stringify(serializeConfig(config).schemas))).slice(0, 16),
       prefix,
       roles,
       siteId: await getOrCreateMeta(bindings.db, "site_id", () => newId("site")),

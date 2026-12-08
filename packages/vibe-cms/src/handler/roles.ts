@@ -17,7 +17,6 @@ export class RoleStore {
   #map: Record<string, RoleRules> = {};
   #list: StoredRole[] = [];
   #loadedAt = 0;
-  #loading: Promise<void> | null = null;
 
   constructor(private db: D1) {}
 
@@ -30,28 +29,26 @@ export class RoleStore {
     return this.#list;
   }
 
+  /**
+   * Reloads the roles when they're old. Requests that find them old at once each read them: on Workers a read
+   * running for one request can't be awaited from another.
+   */
   async refresh(force = false): Promise<void> {
     if(!force && Date.now() - this.#loadedAt < MAX_AGE) return;
-    if(!force && this.#loading) return this.#loading;
-    const loading = (async () => {
-      const rows = await createDb(this.db).select().from(rolesTable).orderBy(rolesTable.name);
-      const list = rows.flatMap(row => {
-        try {
-          return [{ name: row.name, rules: JSON.parse(row.rules) as RoleRules, updatedBy: row.updated_by, updatedAt: row.updated_at }];
-        } catch {
-          return [];
-        }
-      });
-      this.#list = list;
-      this.#map = Object.fromEntries(list.map(role => [role.name, role.rules]));
-      this.#loadedAt = Date.now();
-    })();
-    this.#loading = loading;
-    try {
-      await loading;
-    } finally {
-      if(this.#loading === loading) this.#loading = null;
-    }
+    const startedAt = Date.now();
+    const rows = await createDb(this.db).select().from(rolesTable).orderBy(rolesTable.name);
+    // A read that started earlier than the one already applied is older: keep the newer.
+    if(startedAt < this.#loadedAt) return;
+    const list = rows.flatMap(row => {
+      try {
+        return [{ name: row.name, rules: JSON.parse(row.rules) as RoleRules, updatedBy: row.updated_by, updatedAt: row.updated_at }];
+      } catch {
+        return [];
+      }
+    });
+    this.#list = list;
+    this.#map = Object.fromEntries(list.map(role => [role.name, role.rules]));
+    this.#loadedAt = startedAt;
   }
 }
 

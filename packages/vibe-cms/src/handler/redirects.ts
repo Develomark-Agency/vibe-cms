@@ -81,7 +81,8 @@ export class RedirectStore {
   private index: RedirectIndex | null = null;
   private version: string | null = null;
   private checkedAt = 0;
-  private loading: Promise<RedirectIndex> | null = null;
+  /** When the read behind `index` started: a slower, older read finishing later doesn't replace it. */
+  private loadedFrom = 0;
   private pending = new Map<string, number>();
   private lastFlush = 0;
 
@@ -97,12 +98,13 @@ export class RedirectStore {
 
   // --- Serving ---------------------------------------------------------------------
 
-  /** The rules to match against: from memory, checked against the database's version every few seconds. */
+  /**
+   * The rules to match against: from memory, checked against the database's version every few seconds.
+   * Requests due a check each make it: on Workers one request's read can't be awaited from another.
+   */
   async current(now = Date.now()): Promise<RedirectIndex> {
     if(this.index && now - this.checkedAt < CHECK_EVERY) return this.index;
-    if(this.loading) return this.loading;
-    this.loading = this.refresh(now).finally(() => (this.loading = null));
-    return this.loading;
+    return this.refresh(now);
   }
 
   private async refresh(now: number): Promise<RedirectIndex> {
@@ -114,10 +116,13 @@ export class RedirectStore {
     // Paused rules sit behind a page published where they start: visitors get the page.
     const rows = await this.orm.select({ id: redirects.id, from: redirects.from, to: redirects.to, status: redirects.status, keep_query: redirects.keep_query })
       .from(redirects).where(isNull(redirects.paused_by));
-    this.index = new RedirectIndex(rows.map(matchRule));
+    const index = new RedirectIndex(rows.map(matchRule));
+    if(now < this.loadedFrom) return index;
+    this.index = index;
     this.version = version;
     this.checkedAt = now;
-    return this.index;
+    this.loadedFrom = now;
+    return index;
   }
 
   /** The redirect for a request, counting the hit in the background. Null when no rule applies. */
