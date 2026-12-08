@@ -63,7 +63,12 @@ const DETECTED_KEY = "site_detected";
 const DETECT_EVERY = 24 * 60 * 60 * 1000;
 // Sooner when there was none, so a favicon added in development shows up.
 const DETECT_NONE_EVERY = 5 * 60 * 1000;
-const detecting = new WeakMap<D1, Promise<DetectedSite | null>>();
+/**
+ * When a look started, so a stored site isn't looked at twice at once. A time, not the look's promise: another
+ * request can't await it on Workers. A look that never reports back (its request ended) stops counting after a minute.
+ */
+const detecting = new WeakMap<D1, number>();
+const DETECT_RUNNING = 60_000;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -94,16 +99,19 @@ export const siteMethods = {
     if(!origin || !siteFetch) return stored;
     const host = new URL(origin).hostname;
     if(stored && stored.host === host && Date.now() - stored.checked < (stored.favicon ? DETECT_EVERY : DETECT_NONE_EVERY)) return stored;
-    let pending = detecting.get(this.db);
-    if(!pending) {
-      pending = detectFavicon(origin, siteFetch).then(async favicon => {
-        const inline = favicon?.startsWith("/") ? await inlineIcon(origin, favicon, siteFetch) : null;
-        const next: DetectedSite = { host, favicon, ...inline && { inline }, checked: Date.now() };
-        await this.putMeta(DETECTED_KEY, JSON.stringify(next));
-        return next;
-      }).catch(() => stored).finally(() => detecting.delete(this.db));
-      detecting.set(this.db, pending);
-    }
+    const running = detecting.get(this.db);
+    if(stored && running !== undefined && Date.now() - running < DETECT_RUNNING) return stored;
+    // With nothing stored, this request looks for itself even if another is looking: it waits for the answer.
+    const started = Date.now();
+    detecting.set(this.db, started);
+    const pending = detectFavicon(origin, siteFetch).then(async favicon => {
+      const inline = favicon?.startsWith("/") ? await inlineIcon(origin, favicon, siteFetch) : null;
+      const next: DetectedSite = { host, favicon, ...inline && { inline }, checked: Date.now() };
+      await this.putMeta(DETECTED_KEY, JSON.stringify(next));
+      return next;
+    }).catch(() => stored).finally(() => {
+      if(detecting.get(this.db) === started) detecting.delete(this.db);
+    });
     if(!stored) return pending;
     this.scope.ctx?.waitUntil(pending);
     return stored;

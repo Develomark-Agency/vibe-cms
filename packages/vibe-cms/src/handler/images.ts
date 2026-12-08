@@ -72,7 +72,6 @@ export function classifyImageError(error: unknown): ImageProblem {
 export class ImageHealth {
   private cached: { status: ImageStatus | null, at: number } | null = null;
   private lastProbe = 0;
-  private probing: Promise<ImageStatus> | null = null;
 
   constructor(private db: D1, private images: ImagesBinding | false | undefined) {}
 
@@ -106,26 +105,23 @@ export class ImageHealth {
 
   /**
    * Transforms a tiny known-good image. Tells a broken setup apart from one bad file, and catches
-   * a broken setup on a site that hasn't served an image yet. Throttled; concurrent calls share one run.
+   * a broken setup on a site that hasn't served an image yet. Throttled: a call soon after another gets null,
+   * not the running probe, which on Workers can't be awaited from another request.
    */
   probe(options: { force?: boolean } = {}): Promise<ImageStatus> | null {
     const images = this.images;
     if(!images) return null;
-    if(this.probing) return this.probing;
     if(!options.force && Date.now() - this.lastProbe < PROBE_GAP) return null;
     this.lastProbe = Date.now();
-    this.probing = (async () => {
+    return (async () => {
       try {
         const result = await images.input(new Response(PROBE_PNG).body!).transform({ width: 1 }).output({ format: "image/webp" });
         await result.response().body?.cancel();
         return await this.record({ ok: true });
       } catch (error) {
         return await this.record({ ok: false, problem: classifyImageError(error), detail: errorText(error) });
-      } finally {
-        this.probing = null;
       }
     })();
-    return this.probing;
   }
 
   /** Probes in the background when the last check is old: the editor loading and cron call this. */

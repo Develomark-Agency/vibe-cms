@@ -173,13 +173,18 @@ export const linkTriggers: Array<{ name: string, sql: string }> = [
   ["branches_delete", "AFTER DELETE ON vibe_branches", mark("OLD", "'branch:' || OLD.owner")]
 ].map(([name, when, body]) => ({ name: `vibe_link_stale_${name}`, sql: `CREATE TRIGGER vibe_link_stale_${name} ${when} BEGIN\n  ${body}\nEND` }));
 
+// Times and flags, not promises: on Workers a promise settles only in the request that created it, so one
+// request can't await another's check, and a cleanup scheduled by a request that ended never runs.
 interface Isolate {
-  /** The once-per-isolate check that the index was built for this format and schema. */
-  checked?: Promise<void>,
-  /** A refresh running after the response, so only one does at a time. */
-  draining?: Promise<unknown>,
+  /** Whether the once-per-isolate check that the index was built for this format and schema passed. */
+  checked?: boolean,
+  /** When a refresh after the response started, so only one runs at a time. */
+  drainingSince?: number,
   warmed?: boolean
 }
+
+/** A drain still marked running after this long was cut off with its request. */
+const DRAIN_STALE = 5 * 60_000;
 
 const isolates = new WeakMap<object, Isolate>();
 
@@ -202,21 +207,21 @@ export class LinkIndex {
     return isolate;
   }
 
-  /** Once per isolate: starts a rebuild when the index was built for another format or schema, or never. */
-  ensure(): Promise<void> {
+  /**
+   * Once per isolate: starts a rebuild when the index was built for another format or schema, or never.
+   * Requests before the first check passes each make it. Two resetting at once is harmless: each marks every copy again.
+   */
+  async ensure(): Promise<void> {
     const isolate = this.isolate;
-    isolate.checked ??= (async () => {
-      const version = this.version;
-      if(await getMeta(this.db, META_KEY) === version) return;
+    if(isolate.checked) return;
+    const version = this.version;
+    if(await getMeta(this.db, META_KEY) !== version) {
       await this.db.batch([
         ...resetStatements.map(statement => this.db.prepare(statement)),
         this.db.prepare("INSERT OR REPLACE INTO vibe_meta (key, value) VALUES (?, ?)").bind(META_KEY, version)
       ]);
-    })().catch(error => {
-      isolate.checked = undefined;
-      throw error;
-    });
-    return isolate.checked;
+    }
+    isolate.checked = true;
   }
 
   /**
@@ -297,13 +302,14 @@ export class LinkIndex {
   /** Refreshes in the background, up to a few thousand copies per request: a big backfill spreads over several. */
   drain(ctx: ExecutionContext | undefined, rounds = 60) {
     const isolate = this.isolate;
-    if(!ctx || isolate.draining) return;
-    isolate.draining = this.ensure().then(() => this.refresh(rounds))
+    const now = Date.now();
+    if(!ctx || (isolate.drainingSince !== undefined && now - isolate.drainingSince < DRAIN_STALE)) return;
+    isolate.drainingSince = now;
+    ctx.waitUntil(this.ensure().then(() => this.refresh(rounds))
       .catch(error => console.error("vibe-cms: refreshing the link index failed", error))
       .finally(() => {
-        isolate.draining = undefined;
-      });
-    ctx.waitUntil(isolate.draining);
+        if(isolate.drainingSince === now) isolate.drainingSince = undefined;
+      }));
   }
 }
 

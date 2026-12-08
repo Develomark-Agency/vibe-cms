@@ -28,7 +28,8 @@ function hidesPages(config: AnyConfig, type: string): boolean {
 export class NoindexPages {
   private paths: Set<string> | null = null;
   private checkedAt = 0;
-  private loading: Promise<Set<string>> | null = null;
+  /** When the read behind `paths` started: a slower, older read finishing later doesn't replace it. */
+  private loadedFrom = 0;
   /** The site's pages collection, when it can hide pages. Hiding is a pages feature: no other collection takes part. */
   private readonly type: string | undefined;
 
@@ -49,9 +50,8 @@ export class NoindexPages {
 
   private async current(now: number): Promise<Set<string>> {
     if(this.paths && now - this.checkedAt < CHECK_EVERY) return this.paths;
-    if(this.loading) return this.loading;
-    this.loading = this.load(now).finally(() => (this.loading = null));
-    return this.loading;
+    // Requests due a reload each make it: on Workers one request's read can't be awaited from another.
+    return this.load(now);
   }
 
   private async load(now: number): Promise<Set<string>> {
@@ -68,8 +68,10 @@ export class NoindexPages {
         if(url) paths.add(url);
       }
     }
+    if(now < this.loadedFrom) return paths;
     this.paths = paths;
     this.checkedAt = now;
+    this.loadedFrom = now;
     return paths;
   }
 

@@ -25,16 +25,14 @@ const CODE_TTL = 30;
 
 export const DEV_SESSION: Session = { sub: "dev", name: "Local developer", email: "dev@localhost", roles: ["dev"] };
 
-const keys = new WeakMap<D1, Promise<Uint8Array>>();
+// Read keys only: a read still running belongs to its request, and can't be awaited from another (see `state`).
+const keys = new WeakMap<D1, Uint8Array>();
 
-function sessionKey(db: D1): Promise<Uint8Array> {
-  let key = keys.get(db);
-  if(!key) {
-    key = getOrCreateMeta(db, "session_secret", () => randomToken(48))
-      .then(secret => new TextEncoder().encode(secret));
-    key.catch(() => keys.delete(db));
-    keys.set(db, key);
-  }
+async function sessionKey(db: D1): Promise<Uint8Array> {
+  const cached = keys.get(db);
+  if(cached) return cached;
+  const key = new TextEncoder().encode(await getOrCreateMeta(db, "session_secret", () => randomToken(48)));
+  keys.set(db, key);
   return key;
 }
 
